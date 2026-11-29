@@ -1,0 +1,8 @@
+.env*
+**/.env*
+.vercel/
+**/.vercel/
+.claude/
+node_modules/
+out/
+*.log

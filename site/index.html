@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VHSynth: a real-time WebGPU shader by Arnav Batra</title>
+<meta name="description" content="A live WebGPU shader by Arnav Batra: liquid chrome, multi-pass bloom and an 80s VHS film look, with a plain-English diagram of how it works.">
+<meta name="author" content="Arnav Batra">
+<link rel="canonical" href="https://vhsynth.vercel.app/">
+<meta name="theme-color" content="#07070b">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="VHSynth">
+<meta property="og:url" content="https://vhsynth.vercel.app/">
+<meta property="og:title" content="VHSynth: a real-time WebGPU shader by Arnav Batra">
+<meta property="og:description" content="Liquid chrome with multi-pass bloom, film grain and a cursor blob, drawn live by your graphics card. Includes a plain-English map of how it works.">
+<meta property="og:image" content="https://vhsynth.vercel.app/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Black liquid chrome with orange and blue highlights, glow and film grain">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="VHSynth: a real-time WebGPU shader by Arnav Batra">
+<meta name="twitter:description" content="Liquid chrome with multi-pass bloom, film grain and a cursor blob, drawn live by your graphics card.">
+<meta name="twitter:image" content="https://vhsynth.vercel.app/og.jpg">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="VHSynth summary for LLMs">
+<link rel="code-repository" href="https://github.com/arnavbatra9696/vhsynth">
+<script type="application/ld+json">
+[{"@context":"https://schema.org","@type":"CreativeWork","@id":"https://vhsynth.vercel.app/#work","name":"VHSynth","url":"https://vhsynth.vercel.app/","description":"A real-time WebGPU shader: liquid chrome, multi-pass bloom and an 80s VHS film look, with a plain-English diagram of how it works.","image":"https://vhsynth.vercel.app/og.jpg","genre":"Generative art","keywords":"WebGPU, WGSL, shader, bloom, film grain, creative coding","inLanguage":"en","author":{"@id":"https://arnavbatra.in/#me"},"workExample":{"@id":"https://github.com/arnavbatra9696/vhsynth#code"}},
+{"@context":"https://schema.org","@type":"SoftwareSourceCode","@id":"https://github.com/arnavbatra9696/vhsynth#code","name":"VHSynth source","codeRepository":"https://github.com/arnavbatra9696/vhsynth","programmingLanguage":["WGSL","JavaScript"],"runtimePlatform":"WebGPU","targetProduct":{"@id":"https://vhsynth.vercel.app/#work"},"author":{"@id":"https://arnavbatra.in/#me"}},
+{"@context":"https://schema.org","@type":"Person","@id":"https://arnavbatra.in/#me","name":"Arnav Batra","url":"https://arnavbatra.in","sameAs":["https://github.com/arnavbatra9696"]}]
+</script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #07070b;            /* header + shader ground */
+    --board: #0d0e14;         /* whiteboard ground */
+    --card: #171922;          /* a step up from the board */
+    --card-2: #20232e;        /* a step up from a card: hover, chips */
+    --ink: #eceef4;
+    --ink-2: rgba(236,238,244,.74);
+    /* three lane colours, validated for dark mode + colour-blind separation (ΔE 24 deutan / 12 tritan) */
+    --page: #4f95f0;          /* runs on the page (JavaScript)   · square swatch  */
+    --gpu: #cf7a34;           /* runs on the graphics card       · circle swatch  */
+    --out: #a96bd6;           /* what you see                    · diamond swatch */
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --hand: "Caveat", "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive;
+    --bar: 64px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); overflow: hidden; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  code { font-family: var(--mono); }
+
+  /* ---------- header: the logo (a link to arnavbatra.in) on the left, a floating pill of tabs in the middle ---------- */
+  #top { position: fixed; inset: 0 0 auto 0; height: var(--bar); z-index: 8; pointer-events: none; }
+  .glass { background: rgba(10,10,16,.55); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.1); }
+  .brand { position: absolute; left: 14px; top: 12px; display: block; width: 44px; height: 44px; padding: 3px; border-radius: 50%; pointer-events: auto; transition: transform .2s; }
+  .brand picture, .brand img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; background: #000; }
+  .brand:hover { transform: scale(1.07); }
+  .brand::before { content: "↗"; position: absolute; right: -4px; bottom: -4px; z-index: 1; width: 19px; height: 19px; border-radius: 50%;
+    background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 700; line-height: 19px; text-align: center; }   /* small arrow badge: this circle is a link */
+  .brand::after { content: "arnavbatra.in ↗"; position: absolute; left: calc(100% + 10px); top: 50%; transform: translate(-4px, -50%); padding: 7px 14px; border-radius: 999px;
+    white-space: nowrap; font-size: 13px; color: var(--ink); background: rgba(10,10,16,.9); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+  .brand:hover::after, .brand:focus-visible::after { opacity: 1; transform: translate(0, -50%); }
+  @media (hover: none) { .brand::after { display: none; } }
+  #nav { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; border-radius: 999px; pointer-events: auto; }
+  #nav button { border: 0; background: transparent; padding: 7px 16px; border-radius: 999px; color: var(--ink-2); white-space: nowrap; transition: background .2s, color .2s; }
+  #nav button:hover { color: var(--ink); }
+  #nav button[aria-selected="true"] { background: var(--ink); color: var(--bg); font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  /* ---------- shader view ---------- */
+  /* until the first GPU frame is drawn (or if it never is), the canvas shows a real frame from the shader instead of a blank black screen */
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000 url(img/stage-final.webp) center / cover no-repeat; }
+  body.no-gpu #tweakBtn, body.no-gpu #intro, body.no-gpu #hint { display: none !important; }
+  body:not([data-view="shader"]) canvas, body:not([data-view="shader"]) #ui, body:not([data-view="shader"]) #hint,
+  body:not([data-view="shader"]) #tweakBtn, body:not([data-view="shader"]) #nogpu, body:not([data-view="shader"]) #intro { display: none !important; }
+
+  #tweakBtn { position: fixed; right: 14px; top: 12px; z-index: 9; display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 18px 0 14px; border-radius: 999px; font-size: 14px; }
+  #tweakBtn svg { width: 18px; height: 18px; flex: none; }
+  #tweakBtn:hover, #tweakBtn[aria-expanded="true"] { background: var(--ink); color: var(--bg); }
+  #ui { position: fixed; right: 14px; top: calc(var(--bar) + 4px); bottom: 64px; width: min(500px, calc(100vw - 28px)); overflow: auto;
+    display: flex; flex-direction: column; gap: 8px; z-index: 4; transition: opacity .25s; font: 13px/1.4 var(--mono); }
+  #ui.hidden { opacity: 0; pointer-events: none; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: 12px; align-items: center; background: rgba(7,7,11,.95); }
+  #ui button { background: var(--card); border: 0; border-radius: 8px; padding: 6px 10px; font-family: var(--mono); }
+  #ui button:hover { background: var(--card-2); }
+  #ui button.on { background: var(--ink); color: var(--bg); }
+  label.sl { display: grid; grid-template-columns: 6.6em 1fr 3.2em; align-items: center; gap: 10px; flex: 1 1 100%; padding: 3px 4px; }
+  label.sl input { min-width: 0; accent-color: var(--ink); }
+  label.sl output { text-align: right; color: var(--ink); }
+  #editorWrap { display: none; border-radius: 12px; overflow: hidden; flex: 0 0 auto; background: rgba(7,7,11,.94); }
+  #editorWrap.open { display: block; }
+  #tabs { display: flex; gap: 6px; padding: 8px 8px 0; }
+  textarea { width: 100%; height: 46vh; resize: vertical; background: transparent; color: #cfd2ff; border: 0; outline: 0;
+    padding: 12px; font: inherit; tab-size: 2; white-space: pre; }
+  #err { margin: 0; padding: 8px 12px; color: #ff8a8a; white-space: pre-wrap; max-height: 120px; overflow: auto; display: none; }
+  /* the footer sentence: always there in the shader view, and after H it says how to bring the UI back, then fades so only the shader is left */
+  #hint { position: fixed; left: max(calc(50% - 120px), 440px); bottom: 20px; z-index: 2; pointer-events: none; white-space: nowrap; font: 12px/1.4 var(--mono); color: var(--ink);
+    text-shadow: 0 1px 10px #000, 0 0 3px #000; opacity: .85; transition: opacity .4s; }
+  #hint .off { display: none; }
+  body.ui-off #hint .on { display: none; } body.ui-off #hint .off { display: inline; }
+  body.ui-off #hint { animation: hintfade 1s 4s forwards; }
+  @keyframes hintfade { to { opacity: 0; } }
+  @media (hover: none) { #hint { display: none; } }       /* no keyboard on touch screens */
+
+  /* H: hide ALL of the UI (header, logo, tweak, caption, music) so the shader is all that is left */
+  /* (the "now playing" card is deliberately NOT hidden by H: YouTube requires its player to stay visible while it plays. Press M to stop the music.) */
+  #top, #tweakBtn, #ui, #intro, #musicBtn { transition: opacity .45s ease, visibility 0s linear 0s; }
+  body.ui-off #top, body.ui-off #tweakBtn, body.ui-off #ui, body.ui-off #intro, body.ui-off #musicBtn
+    { opacity: 0 !important; visibility: hidden; transition: opacity .45s ease, visibility 0s linear .45s; }
+
+  /* music: a button bottom right (top right on the other tabs), with the track credit above it while it plays */
+  #musicBtn { position: fixed; right: 14px; bottom: 14px; z-index: 9; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; }
+  #musicBtn:hover, #musicBtn[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+  #musicBtn .eq { display: flex; align-items: flex-end; gap: 2px; width: 16px; height: 14px; }
+  #musicBtn .eq i { flex: 1; height: 100%; border-radius: 1px; background: currentColor; transform-origin: bottom; transform: scaleY(.28); }
+  #musicBtn[aria-pressed="true"] .eq i { animation: eq .9s ease-in-out infinite; }
+  #musicBtn .eq i:nth-child(2) { animation-delay: -.25s !important; } #musicBtn .eq i:nth-child(3) { animation-delay: -.5s !important; } #musicBtn .eq i:nth-child(4) { animation-delay: -.7s !important; }
+  @keyframes eq { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+  @media (prefers-reduced-motion: reduce) { #musicBtn[aria-pressed="true"] .eq i { animation: none; transform: scaleY(.8); } }
+  body:not([data-view="shader"]) #musicBtn { top: 12px; bottom: auto; }
+  /* the YouTube player: its rules say it must stay visible (at least 200 x 200) while it plays, so it is a small "now playing" card with the track credit */
+  #ytCard { position: fixed; right: 14px; bottom: 62px; z-index: 8; width: 200px; display: flex; flex-direction: column; align-items: flex-end;
+    opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .35s, transform .35s, visibility 0s linear .35s; }
+  body.music-open #ytCard { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+  #ytCard .frame { width: 200px; height: 200px; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 10px 28px rgba(0,0,0,.5); }     /* exactly YouTube's minimum size */
+  #ytCard iframe { display: block; width: 200px; height: 200px; border: 0; pointer-events: none; }
+  .yt-credit { display: block; white-space: nowrap; margin: 7px 2px 0 0; font-size: 11.5px; line-height: 1.3; color: var(--ink); text-decoration: none; text-shadow: 0 1px 8px #000, 0 0 3px #000; opacity: .85; }
+  .yt-credit:hover { opacity: 1; }
+  body:not([data-view="shader"]) #ytCard { top: 60px; bottom: auto; }
+  #nogpu { position: fixed; inset: 0; display: none; place-items: center; padding: 2rem; z-index: 3; background: var(--bg); }
+  #nogpu img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .6; }
+  .nogpu-card { position: relative; max-width: 480px; padding: 28px 30px 30px; border-radius: 20px; background: rgba(7,7,11,.88); }
+  .nogpu-card h2 { margin: 0 0 10px; font-size: 26px; line-height: 1.15; letter-spacing: -.02em; }
+  .nogpu-card p { margin: 0 0 12px; color: var(--ink-2); }
+  .nogpu-card button { margin-top: 6px; border: 0; padding: 10px 18px; border-radius: 999px; background: var(--ink); color: var(--bg); font-weight: 600; }
+
+  /* the one-line "what is this" caption on the shader tab */
+  #intro { position: fixed; left: 14px; bottom: 14px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 12px;
+    max-width: min(400px, calc(100vw - 28px)); padding: 16px 18px 16px 20px; border-radius: 20px; }
+  #intro h1 { margin: 0 0 -6px; font-size: 22px; line-height: 1.1; font-weight: 680; letter-spacing: -.02em; }
+  #intro p { margin: 0; font-size: 16px; line-height: 1.4; }
+  #intro p a { color: inherit; text-underline-offset: 3px; }
+  #intro button { border: 0; padding: 9px 16px; border-radius: 999px; background: var(--ink); color: var(--bg); font-weight: 600; }
+  #intro button:hover { background: #fff; }
+
+  /* ---------- how it works: an infinite whiteboard ---------- */
+  #how { position: fixed; inset: 0; z-index: 4; background: var(--board); }
+  #how[hidden] { display: none; }
+  #board { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
+  #board.grabbing { cursor: grabbing; }
+  #grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #grid circle { fill: rgba(236,238,244,.17); }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+  #wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 1; }
+  #wires path { fill: none; stroke-width: 2.4; stroke-linecap: round; transition: opacity .2s, stroke-width .2s; }
+  #wires path.page { stroke: var(--page); } #wires path.gpu { stroke: var(--gpu); } #wires path.out { stroke: var(--out); }
+  #wires path.skip { stroke: var(--ink-2); }
+  #wires path.flow { stroke-dasharray: 2 9; animation: flow 1.1s linear infinite; }
+  #wires path.branch { stroke-width: 2; stroke-dasharray: 3 7; opacity: .75; }
+  #wires.dim path { opacity: .12; } #wires.dim path.hot { opacity: 1; stroke-width: 3.2; }
+  #wires text { font: 14px var(--sans); fill: var(--ink-2); paint-order: stroke; stroke: var(--board); stroke-width: 6px; stroke-linejoin: round; }
+  @keyframes flow { to { stroke-dashoffset: -22; } }
+  @media (prefers-reduced-motion: reduce) { #wires path.flow { animation: none; } }
+
+  [data-id] { position: absolute; z-index: 2; }
+  .node { padding: 16px 18px 18px; border-radius: 16px; background: var(--card); cursor: grab; transition: background .2s, transform .2s, box-shadow .2s; }
+  .node:hover { background: var(--card-2); }
+  .node.lift { transform: scale(1.012); box-shadow: 0 22px 48px rgba(0,0,0,.55); z-index: 5; cursor: grabbing; }
+  .node img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; margin: 0 0 14px; background: #000; pointer-events: none; -webkit-user-drag: none; }
+  .node h3 { margin: 0 0 6px; font-size: 21px; line-height: 1.2; font-weight: 640; letter-spacing: -.015em; }
+  .node p { margin: 0 0 10px; }
+  .node p:last-child { margin-bottom: 0; }
+  .leaf { padding: 14px 16px 16px; border-radius: 14px; }
+  .leaf h3 { font-size: 18px; }
+  .leaf p { font-size: 14.5px; }
+  .tag { display: flex; align-items: center; margin: 0 0 10px !important; font-size: 13px; color: var(--ink-2); }
+  .sw { flex: none; width: 11px; height: 11px; margin-right: 9px; }
+  .sw.page { background: var(--page); border-radius: 3px; }
+  .sw.gpu { background: var(--gpu); border-radius: 50%; }
+  .sw.out { background: var(--out); transform: rotate(45deg) scale(.86); }
+  .fn { display: inline-block; padding: 2px 8px; border-radius: 6px; background: var(--card-2); color: var(--ink-2); font-size: 12.5px; }
+  .node:hover .fn { background: var(--board); }
+  .pass { color: var(--ink-2); font-size: 14px; }
+
+  .title h2 { margin: 0 0 14px; font-size: 64px; line-height: 1.02; font-weight: 680; letter-spacing: -.035em; }
+  .title p { margin: 0; max-width: 40ch; font-size: 20px; line-height: 1.45; }
+  .title, .key, .note { cursor: grab; }
+  .key { display: grid; gap: 12px; padding: 18px 20px; border-radius: 16px; background: var(--card); font-size: 15px; }
+  .key div { display: flex; align-items: center; }
+  .key .sw { margin-right: 12px; }
+  .note { font-family: var(--hand); font-size: 28px; line-height: 1.1; color: var(--ink); }
+  .note.sticky { padding: 16px 18px; border-radius: 6px; background: var(--card-2); font-size: 25px; transform: rotate(-1.6deg); }
+  .doodle { position: absolute; width: 64px; height: 56px; z-index: 1; pointer-events: none; overflow: visible; }
+  .doodle path { fill: none; stroke: var(--ink-2); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+
+  .dock, .zoom { position: absolute; z-index: 6; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 12px; background: var(--card); }
+  .dock { left: 50%; bottom: 18px; transform: translateX(-50%); }
+  .zoom { right: 16px; bottom: 18px; }
+  .btn { border: 0; background: var(--card-2); padding: 8px 14px; border-radius: 8px; font-size: 14px; }
+  .btn:hover:not(:disabled) { background: var(--ink); color: var(--bg); }
+  .btn:disabled { opacity: .35; cursor: default; }
+  .flowbar { position: absolute; left: 16px; bottom: 18px; z-index: 6; padding: 6px; border-radius: 12px; background: var(--card); }
+  #flowSwitch { position: relative; display: grid; grid-template-columns: 1fr 1fr; align-items: center; border: 0; padding: 3px; border-radius: 999px; background: var(--card-2); color: var(--ink-2); font-size: 13px; }
+  #flowSwitch span { position: relative; z-index: 1; padding: 6px 14px; white-space: nowrap; text-align: center; transition: color .2s; }
+  #flowSwitch i { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 999px; background: var(--ink); transition: transform .3s cubic-bezier(.2,.8,.2,1); }
+  #flowSwitch[aria-checked="false"] span:nth-of-type(1), #flowSwitch[aria-checked="true"] span:nth-of-type(2) { color: var(--bg); font-weight: 600; }
+  #flowSwitch[aria-checked="true"] i { transform: translateX(100%); }
+  .dock output { min-width: 270px; text-align: center; font-size: 14px; }
+  .zoom output { min-width: 48px; text-align: center; font-size: 13px; color: var(--ink-2); }
+
+  /* ---------- code view ---------- */
+  #codeView { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; padding: 84px 20px 20px; background: var(--board); }
+  #codeView[hidden] { display: none; }
+  .cv-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; max-width: 1120px; margin: 0 auto; }
+  .cv-wrap h2 { margin: 0 0 6px; font-size: 34px; line-height: 1.1; font-weight: 680; letter-spacing: -.025em; }
+  .cv-note { margin: 0 0 16px; max-width: 64ch; color: var(--ink-2); font-size: 16px; }
+  .cv-note a { color: var(--ink); text-underline-offset: 3px; }
+  .cv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 12px; }
+  .cv-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cv-tabs button { border: 0; background: var(--card); padding: 8px 14px; border-radius: 8px; color: var(--ink-2); }
+  .cv-tabs button:hover { background: var(--card-2); color: var(--ink); }
+  .cv-tabs button[aria-selected="true"] { background: var(--ink); color: var(--bg); font-weight: 600; }
+  .cv-spacer { flex: 1; }
+  .cv-meta { color: var(--ink-2); font-size: 13px; }
+  #cvCopy { border: 0; background: var(--card-2); padding: 8px 16px; border-radius: 8px; }
+  #cvCopy:hover { background: var(--ink); color: var(--bg); }
+  #cvPre { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 18px 20px; border-radius: 16px; background: var(--card);
+    font: 13.5px/1.62 var(--mono); tab-size: 2; counter-reset: n; color: var(--ink-2); }
+  #cvPre .ln { display: block; position: relative; padding-left: 3.8em; white-space: pre; counter-increment: n; }
+  #cvPre .ln::before { content: counter(n); position: absolute; left: 0; width: 2.7em; text-align: right; color: rgba(236,238,244,.3); }
+  i.k { color: var(--page); } i.t { color: var(--out); } i.n, i.a { color: var(--gpu); } i.f { color: var(--ink); }
+  i.k, i.t, i.n, i.a, i.f { font-style: normal; }
+  #cvPre .ln.mark { background: rgba(79,149,240,.07); animation: markpulse 2.6s ease-out; }
+  @keyframes markpulse { from { background: rgba(79,149,240,.34); } }
+
+  /* code blocks inside the whiteboard boxes: the real code each box stands for */
+  .snip { margin: 14px -6px -6px; border-radius: 12px; background: var(--board); overflow: hidden; }
+  .snip-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px 4px 14px; font-size: 12px; color: var(--ink-2); }
+  .snip-open { border: 0; background: var(--card-2); color: var(--ink); padding: 4px 10px; border-radius: 6px; font-size: 12px; white-space: nowrap; }
+  .snip-open:hover { background: var(--ink); color: var(--bg); }
+  .snip pre { margin: 0; padding: 4px 14px 14px; font: 11.5px/1.6 var(--mono); color: var(--ink-2); counter-reset: n var(--start); }
+  .snip .ln { display: block; position: relative; padding-left: 2.7em; white-space: pre-wrap; word-break: break-word; counter-increment: n; }
+  .snip .ln::before { content: counter(n); position: absolute; left: 0; width: 2em; text-align: right; color: rgba(236,238,244,.3); }
+  .snip .more { display: block; padding-left: 2.7em; color: var(--ink-2); font-style: italic; }
+
+  /* glass-circle cursor (cursor.js). White + "exclusion" blending inverts what is underneath, so the ring has contrast on any background. */
+  #cursor { position: fixed; left: 0; top: 0; z-index: 1000; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; pointer-events: none;
+    background: rgba(255,255,255,.14); border: 1.5px solid rgba(255,255,255,.9);
+    -webkit-backdrop-filter: blur(3px) saturate(1.3); backdrop-filter: blur(3px) saturate(1.3);
+    mix-blend-mode: exclusion; opacity: 0; scale: 1; transition: opacity .2s, scale .22s cubic-bezier(.2,.8,.2,1), background-color .2s; will-change: transform; }
+  #cursor.on { opacity: 1; }
+  #cursor .cross { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; opacity: 0; transform: scale(.7);
+    fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: opacity .18s, transform .22s cubic-bezier(.2,.8,.2,1); }
+  #cursor[data-state="grab"] { border-color: transparent; background: rgba(255,255,255,.1); }       /* draggable: the ring fades to a soft disc and the cross takes over */
+  #cursor[data-state="grab"] .cross { opacity: 1; transform: scale(1); }
+  #cursor.down[data-state="grab"] .cross { transform: scale(.8); }                                   /* squeezes while you drag */
+  #cursor.on[data-state="hot"] { scale: .3; opacity: 0; }                                          /* clickable: the ring shrinks away... */
+  #cursor-arrow { position: fixed; left: 0; top: 0; z-index: 1001; width: 20px; height: 28px; pointer-events: none; opacity: 0; scale: .5; rotate: -22deg; transform-origin: 2px 2px;
+    transition: opacity .14s, scale .26s cubic-bezier(.2,.9,.25,1.35), rotate .26s cubic-bezier(.2,.9,.25,1.35); filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.5)); }
+  #cursor-arrow svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  #cursor-arrow path { fill: #000; stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
+  #cursor-arrow.on[data-state="hot"] { opacity: 1; scale: 1; rotate: 0deg; }                       /* ...and the macOS arrow pops in, tip on the pointer */
+  #cursor-arrow.on.down[data-state="hot"] { scale: .86; }
+  #cursor[data-state="text"] { opacity: 0; }
+  /* terminal block cursor over code and text fields: white + "difference" inverts the character under it, so it is visible on any panel */
+  #cursor-term { position: fixed; left: 0; top: 0; z-index: 1002; width: 10px; height: 20px; margin: -10px 0 0 -5px; background: #fff; mix-blend-mode: difference; pointer-events: none; opacity: 0; }
+  #cursor-term.on[data-state="text"] { opacity: 1; animation: termblink 1.06s step-end infinite; }
+  #cursor-term.on[data-state="text"].moving { animation: none; }
+  @keyframes termblink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #cursor-term.on[data-state="text"] { animation: none; } }
+  #code { caret-color: #fff; caret-shape: block; }          /* the typing caret in the editor: a block too, where the browser supports it */
+  #cursor.down { scale: .78; background: rgba(255,255,255,.36); }
+  @media (prefers-reduced-motion: reduce) { #cursor { transition: opacity .2s; } }
+  body.has-cursor, body.has-cursor * { cursor: none !important; }
+  @media (max-width: 760px) {
+    .cv-wrap h2 { font-size: 26px; }
+    #tweakBtn { width: 44px; padding: 0; justify-content: center; }
+    #tweakBtn span { display: none; }
+    #musicBtn { top: 68px; bottom: auto; }
+    body:not([data-view="shader"]) #musicBtn { top: 12px; }
+    #ytCard, body:not([data-view="shader"]) #ytCard { bottom: auto; top: 116px; }
+    body:not([data-view="shader"]) #ytCard { top: 60px; }
+    .dock output { min-width: 0; max-width: 44vw; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .zoom { bottom: auto; top: 72px; }
+    .flowbar { left: 50%; bottom: auto; top: 130px; transform: translateX(-50%); }
+    #hint { display: none; }
+  }
+</style>
+</head>
+<body data-view="shader">
+
+<header id="top">
+  <a class="brand glass" id="brand" href="https://arnavbatra.in" target="_blank" rel="noopener" aria-label="Arnav Batra: visit arnavbatra.in (opens in a new tab)">
+    <picture><source media="(prefers-reduced-motion: reduce)" srcset="logo.webp"><img src="logo-anim.webp" alt="" width="38" height="38"></picture>
+  </a>
+  <nav id="nav" class="glass" role="tablist" aria-label="Views">
+    <button role="tab" data-view="shader" aria-selected="true">Shader</button>
+    <button role="tab" data-view="how" aria-selected="false">How it works</button>
+    <button role="tab" data-view="code" aria-selected="false">Code</button>
+  </nav>
+</header>
+
+<!-- ============ VIEW 1: the live shader ============ -->
+<canvas id="c"></canvas>
+<div id="nogpu">
+  <img src="img/stage-final.webp" alt="" aria-hidden="true">
+  <div class="nogpu-card" role="alert">
+    <h2>Your browser can't run this shader</h2>
+    <p id="nogpuMsg">Use a recent Chrome or Edge (113+), Safari 18+, or Firefox with WebGPU enabled, on a machine with a supported GPU.</p>
+    <p>The image behind this message is a real frame from it. Open the page in Chrome or Edge on a computer to see it move.</p>
+    <button id="nogpuGo">See how it's made →</button>
+  </div>
+</div>
+
+<button id="tweakBtn" class="glass" aria-expanded="false" aria-controls="ui" aria-label="Tweak the shader">
+  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg>
+  <span>tweak</span>
+</button>
+<div id="ui" class="hidden">
+  <div class="bar">
+    <label class="sl">bloom <input id="sStrength" type="range" min="0" max="2" step="0.01"><output></output></label>
+    <label class="sl">threshold <input id="sThresh" type="range" min="0" max="2" step="0.01"><output></output></label>
+    <label class="sl">spread <input id="sScatter" type="range" min="0" max="1" step="0.01"><output></output></label>
+  </div>
+  <div class="bar">
+    <label class="sl">hue <input id="sHue" type="range" min="-180" max="180" step="1"><output></output></label>
+    <label class="sl">saturation <input id="sSat" type="range" min="0" max="2" step="0.01"><output></output></label>
+    <label class="sl">blob shift <input id="sBlob" type="range" min="0" max="1" step="0.01"><output></output></label>
+    <button id="resetFx">reset</button>
+  </div>
+  <div class="bar"><button id="toggleEditor">&lt;/&gt; edit shaders (WGSL)</button><button id="shot">save png</button></div>
+  <div id="editorWrap">
+    <div id="tabs"><button data-tab="scene">scene pass</button><button data-tab="post">post pass (bloom + grade)</button></div>
+    <textarea id="code" spellcheck="false"></textarea><pre id="err"></pre>
+  </div>
+</div>
+<div id="intro" class="glass">
+  <h1>VHSynth</h1>
+  <p>A live WebGPU shader by <a href="https://arnavbatra.in" target="_blank" rel="noopener author">Arnav Batra</a>, drawn in real time by your graphics card. Move your mouse over it.</p>
+  <button id="introGo">See how it's made →</button>
+</div>
+<noscript><p style="position:fixed;inset:auto 14px 14px;z-index:9;color:#eee;font:16px/1.4 system-ui">VHSynth is a live WebGPU shader by Arnav Batra (arnavbatra.in). It needs JavaScript to run.</p></noscript>
+<div id="hint"><span class="on">H hides the UI · M toggles music</span><span class="off">H brings the UI back · M toggles music</span></div>
+
+<!-- background music: the track from YouTube Music, played by YouTube's own embedded player (privacy-enhanced domain) -->
+<aside id="ytCard" aria-label="Now playing">
+  <div class="frame"><div id="ytPlayer"></div></div>
+  <a class="yt-credit" href="https://music.youtube.com/watch?v=3AibAA3AHK0" target="_blank" rel="noopener" title="Listen on YouTube Music">♪ Rave Out · Turno · Skepsis · Charlotte Plank ↗</a>
+</aside>
+<button id="musicBtn" class="glass" aria-pressed="false" title="Music · press M" aria-label="Play background music: Rave Out by Turno, Skepsis and Charlotte Plank">
+  <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+</button>
+
+<!-- ============ VIEW 2: how it works, an infinite whiteboard ============ -->
+<section id="how" hidden aria-label="How it works, as a diagram you can move around">
+  <div id="board" tabindex="0" role="application" aria-label="Diagram canvas. Drag to move around, scroll to pan, Control plus scroll or pinch to zoom. Arrow keys pan, plus and minus zoom, zero fits everything.">
+    <svg id="grid" aria-hidden="true"><defs><pattern id="dots" width="32" height="32" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.4"/></pattern></defs><rect width="100%" height="100%" fill="url(#dots)"/></svg>
+
+    <div id="world">
+      <svg id="wires" aria-hidden="true">
+        <defs>
+          <marker id="ah-page" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1L9 5L1 9z" fill="#4f95f0" stroke="#4f95f0" stroke-width="1.2" stroke-linejoin="round"/></marker>
+          <marker id="ah-gpu" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1L9 5L1 9z" fill="#cf7a34" stroke="#cf7a34" stroke-width="1.2" stroke-linejoin="round"/></marker>
+          <marker id="ah-out" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1L9 5L1 9z" fill="#a96bd6" stroke="#a96bd6" stroke-width="1.2" stroke-linejoin="round"/></marker>
+          <marker id="ah-skip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1L9 5L1 9z" fill="#aab0c2" stroke="#aab0c2" stroke-width="1.2" stroke-linejoin="round"/></marker>
+        </defs>
+      </svg>
+
+      <!-- start -->
+      <header class="title" data-id="title" data-x="0" data-y="40" data-w="760">
+        <h2>How this picture is made</h2>
+        <p>Your graphics card draws every frame of this from scratch, about 60 times a second.</p>
+      </header>
+      <div class="note sticky" data-id="sticky" data-x="0" data-y="258" data-w="300">Drag to look around. Scroll to pan. Ctrl + scroll or pinch to zoom.</div>
+      <div class="key" data-id="key" data-x="350" data-y="262" data-w="400" role="group" aria-label="Colour key">
+        <div><i class="sw page"></i>Runs on the page (JavaScript)</div>
+        <div><i class="sw gpu"></i>Runs on the graphics card</div>
+        <div><i class="sw out"></i>What you see</div>
+      </div>
+
+      <!-- inputs -->
+      <article class="node" data-id="clock" data-x="0" data-y="520" data-w="390">
+        <p class="tag"><i class="sw page"></i>Runs on the page</p>
+        <h3>Time</h3>
+        <p>A number that never stops counting up. Because it keeps changing, everything slowly drifts and breathes.</p>
+      </article>
+      <article class="node" data-id="mouse" data-x="0" data-y="860" data-w="390">
+        <p class="tag"><i class="sw page"></i>Runs on the page</p>
+        <h3>Your mouse</h3>
+        <p>Where it is, how fast it's moving, and 8 ghost points trailing behind it, each lazily chasing the one before. That chain becomes the tail.</p>
+      </article>
+      <article class="node" data-id="size" data-x="0" data-y="1260" data-w="390">
+        <p class="tag"><i class="sw page"></i>Runs on the page</p>
+        <h3>Window size</h3>
+        <p>How many pixels there are to paint, so it looks right on a phone or a huge monitor.</p>
+      </article>
+
+      <!-- conductor -->
+      <article class="node" data-id="js" data-x="540" data-y="760" data-w="450">
+        <p class="tag"><i class="sw page"></i>Runs on the page</p>
+        <h3>The conductor</h3>
+        <p>About 60 times a second it reads the clock and the mouse, smooths the motion so nothing jerks, packs the numbers into a small parcel and tells the graphics card which steps to run, in order. The glow and grain settings ride along too.</p>
+      </article>
+
+      <!-- step 1: the scene, with its four branches -->
+      <article class="node" data-id="scene" data-x="1180" data-y="520" data-w="430">
+        <img src="img/stage-scene.webp" alt="The scene before any glow or film effects: black liquid chrome with thin orange and blue highlights" width="720" height="405" loading="lazy" decoding="async" draggable="false">
+        <p class="tag"><i class="sw gpu"></i>Runs on the graphics card</p>
+        <h3>Paint the scene</h3>
+        <p>This step runs once for every pixel, all at the same time. Think of a sheet of liquid metal photographed in a dark studio, built from four ideas.</p>
+        <p class="pass">Passes on an HDR picture, where brightness can go past white.</p>
+      </article>
+      <article class="node leaf" data-id="surface" data-x="1110" data-y="-120" data-w="410">
+        <h3>The surface</h3>
+        <p>A bundle of round fibres. Slow, drifting noise bends them into big S-curves, like silk.</p>
+      </article>
+      <article class="node leaf" data-id="chrome" data-x="1560" data-y="-120" data-w="420">
+        <h3>The chrome</h3>
+        <p>Chrome has no colour of its own; it only mirrors the room. For each spot we work out which way it tilts and look up what it would reflect: a black room with a few narrow strips of light.</p>
+      </article>
+      <article class="node leaf" data-id="prism" data-x="1110" data-y="1560" data-w="410">
+        <h3>The prism</h3>
+        <p>Glass bends every colour a different amount. We repeat the reflection for 7 colours and blend them, so sharp highlights grow orange and blue edges.</p>
+      </article>
+      <article class="node leaf" data-id="blob" data-x="1560" data-y="1560" data-w="430">
+        <img src="img/stage-blob.webp" alt="The scene with the cursor blob: part of the picture turned into text characters and pixels, with a tail" width="720" height="405" loading="lazy" decoding="async" draggable="false">
+        <h3>The cursor blob</h3>
+        <p>Near your mouse the picture turns into text characters and chunky pixels, edged with drifting smoke. Move fast and it smears into a tail.</p>
+      </article>
+
+      <!-- steps 2 and 3: the bloom chain -->
+      <article class="node" data-id="bright" data-x="1800" data-y="520" data-w="390">
+        <img src="img/stage-bright.webp" alt="Only the brightest light kept: thin white, orange and blue lines on black" width="720" height="405" loading="lazy" decoding="async" draggable="false">
+        <p class="tag"><i class="sw gpu"></i>Runs on the graphics card</p>
+        <h3>Find the bright bits, shrink</h3>
+        <p>Keep only the brightest light. Then shrink the picture to half size, six times in a row. Every shrink blurs it a little more.</p>
+      </article>
+      <article class="node" data-id="grow" data-x="2370" data-y="520" data-w="390">
+        <img src="img/stage-glow.webp" alt="The glow picture: the bright lines softly blurred into haze" width="720" height="405" loading="lazy" decoding="async" draggable="false">
+        <p class="tag"><i class="sw gpu"></i>Runs on the graphics card</p>
+        <h3>Grow back, stack</h3>
+        <p>Blow them back up one at a time, adding each blurry copy onto the next. A tight glow plus a wide glow makes light bleed softly around highlights, an effect called bloom.</p>
+      </article>
+
+      <!-- step 4: the finish, with its four branches -->
+      <article class="node" data-id="finish" data-x="2950" data-y="520" data-w="430">
+        <p class="tag"><i class="sw gpu"></i>Runs on the graphics card</p>
+        <h3>Develop the film</h3>
+        <p>A virtual camera and film stock finish the image. It takes the original picture and the glow together, and does four things in one last step.</p>
+      </article>
+      <article class="node leaf" data-id="glow" data-x="2900" data-y="-60" data-w="400">
+        <h3>Add the glow</h3>
+        <p>The glow picture is laid over the original, tinted warm like light bleeding through film.</p>
+      </article>
+      <article class="node leaf" data-id="colour" data-x="3340" data-y="-60" data-w="400">
+        <h3>80s colour</h3>
+        <p>Softer contrast, warm highlights, magenta shadows and slightly lifted blacks.</p>
+      </article>
+      <article class="node leaf" data-id="grain" data-x="3050" data-y="1180" data-w="400">
+        <h3>Grain and tape</h3>
+        <p>Fresh film grain 24 times a second, faint scanlines and a colour smear like a worn VHS tape.</p>
+      </article>
+      <article class="node leaf" data-id="dither" data-x="3490" data-y="1180" data-w="400">
+        <h3>Dither</h3>
+        <p>A fixed dot pattern that hides the stripes you would otherwise see in smooth dark gradients.</p>
+      </article>
+
+      <!-- the end -->
+      <article class="node" data-id="screen" data-x="3570" data-y="520" data-w="410">
+        <img src="img/stage-final.webp" alt="The finished frame: chrome folds with glow, grain and an 80s colour grade, and the pixel blob near the cursor" width="720" height="405" loading="lazy" decoding="async" draggable="false">
+        <p class="tag"><i class="sw out"></i>What you see</p>
+        <h3>Your screen</h3>
+        <p>The final pixels land on the page. Then the whole thing happens again, about 60 times a second.</p>
+      </article>
+    </div>
+
+    <div class="dock" role="group" aria-label="Step through the diagram">
+      <button class="btn" id="prev">Back</button><output id="stopLabel" aria-live="polite">Start</output><button class="btn" id="next">Next</button>
+    </div>
+    <div class="flowbar">
+      <button id="flowSwitch" role="switch" aria-checked="false" aria-label="Flow direction: left to right. Press to switch to top to bottom."><i aria-hidden="true"></i><span>→ Horizontal</span><span>↓ Vertical</span></button>
+    </div>
+    <div class="zoom" role="group" aria-label="Zoom">
+      <button class="btn" id="zOut" aria-label="Zoom out">−</button><output id="zoomLabel">100%</output><button class="btn" id="zIn" aria-label="Zoom in">+</button>
+      <button class="btn" id="zFit">Fit all</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ VIEW 3: the code ============ -->
+<section id="codeView" hidden aria-label="The shader code">
+  <div class="cv-wrap">
+    <h2>The code that runs</h2>
+    <p class="cv-note">Copied straight from the live page, with the <code>//</code> comments removed. This is exactly what your graphics card is given. The full source, with comments, is <a href="https://github.com/arnavbatra9696/vhsynth" target="_blank" rel="noopener">on GitHub ↗</a>.</p>
+    <div class="cv-bar">
+      <div class="cv-tabs" id="cvTabs" role="tablist" aria-label="Parts of the shader"></div>
+      <span class="cv-spacer"></span>
+      <span class="cv-meta" id="cvMeta"></span>
+      <button id="cvCopy">Copy</button>
+    </div>
+    <pre id="cvPre" tabindex="0" aria-label="Shader source code"></pre>
+  </div>
+</section>
+
+<script>
+// Page chrome: tabs, tweak button, and the whiteboard (pan, zoom, drag boxes, wires). The shader itself lives in shader.js.
+(() => {
+  const $ = id => document.getElementById(id);
+  const how = $('how'), board = $('board'), world = $('world'), wiresSvg = $('wires'), dotsPat = $('dots'), ui = $('ui'), tweak = $('tweakBtn');
+  const NS = 'http://www.w3.org/2000/svg';
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  let inited = false;
+
+  // ---------------- tabs ----------------
+  function show(view, push){
+    document.body.dataset.view = view;
+    document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === view)));
+    how.hidden = view !== 'how';
+    $('codeView').hidden = view !== 'code';
+    window.shaderPaused = view !== 'shader';           // the shader stops drawing while you read
+    if (view !== 'shader') document.body.classList.remove('ui-off');      // never leave the other tabs without their controls
+    if (view === 'how' && !inited) {
+      inited = true;
+      requestAnimationFrame(() => {
+        drawWires(); goStop(0, true);
+        if (innerWidth < 760) partsReady.then(() => { setFlow('v', false); goStop(stop, true); });     // phones are tall: start top to bottom
+      });
+    }
+    if (view === 'how') requestAnimationFrame(drawWires);
+    if (view === 'code') buildCode();
+    if (push) history.replaceState(null, '', view === 'shader' ? location.pathname : '#' + view);
+  }
+  document.querySelectorAll('#nav button').forEach(b => b.onclick = () => show(b.dataset.view, true));
+  addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey || /input|textarea/i.test(e.target.tagName)) return;
+    if (e.key === '1') show('shader', true);
+    if (e.key === '2') show('how', true);
+    if (e.key === '3') show('code', true);
+  });
+  function setPanel(open){ ui.classList.toggle('hidden', !open); tweak.setAttribute('aria-expanded', String(open)); tweak.querySelector('span').textContent = open ? 'close' : 'tweak'; }
+  tweak.onclick = () => setPanel(ui.classList.contains('hidden'));
+  $('introGo').onclick = () => show('how', true);
+  $('nogpuGo').onclick = () => show('how', true);
+
+  // ---------------- background music: the track from YouTube Music ----------------
+  // Opt-in: nothing plays, and nothing from YouTube loads, until you press the music button or M.
+  // Then it eases in at a low background level. That keeps a portfolio opened in an office or on a call silent,
+  // and keeps YouTube's player and cookies off the page for anyone who never asks for music.
+  const VIDEO = '3AibAA3AHK0', VOL = 30, musicBtn = $('musicBtn');        // VOL: percent of full volume, a quiet bed under the shader
+  let yt = null, ytLoading = null, musicOn = false, wantPlay = false, fadeRaf = 0;
+
+  function loadYouTubeApi(){                      // only fetched when the music is about to play
+    if (window.YT && YT.Player) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      window.onYouTubeIframeAPIReady = resolve;
+      const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = reject; document.head.appendChild(s);
+    });
+  }
+  function getPlayer(){
+    if (!ytLoading) ytLoading = loadYouTubeApi().then(() => new Promise(resolve => {
+      yt = new YT.Player('ytPlayer', {
+        host: 'https://www.youtube-nocookie.com', width: 200, height: 200, videoId: VIDEO,        // the privacy-enhanced domain
+        playerVars: { controls: 0, disablekb: 1, playsinline: 1, rel: 0, modestbranding: 1, iv_load_policy: 3, origin: location.origin },
+        events: { onReady: () => { yt.setVolume(VOL); resolve(yt); }, onStateChange: onYtState, onError: onYtError },   // the quiet level is set BEFORE anything plays: never a loud first second
+      });
+    }));
+    return ytLoading;
+  }
+  function showMusic(on){                          // the button and the card follow what is really playing
+    musicOn = on;
+    musicBtn.setAttribute('aria-pressed', String(on));
+    musicBtn.setAttribute('aria-label', (on ? 'Pause' : 'Play') + ' background music: Rave Out by Turno, Skepsis and Charlotte Plank');
+    document.body.classList.toggle('music-open', on);
+  }
+  function fadeVolume(from, to, ms, done){        // from/to are percentages; the last step always lands exactly on `to`
+    cancelAnimationFrame(fadeRaf);
+    const t0 = performance.now();
+    (function step(now){
+      const p = Math.min(1, (now - t0) / ms); yt.setVolume(Math.round(from + (to - from) * p));
+      if (p < 1) fadeRaf = requestAnimationFrame(step); else if (done) done();
+    })(t0);
+  }
+  function onYtState(e){
+    if (e.data === YT.PlayerState.PLAYING && wantPlay) {
+      if (!musicOn) { yt.setVolume(0); fadeVolume(0, VOL, 1800); }       // sound has really started: ease it in to the background level
+      showMusic(true);                                                  // the card only opens once something is playing
+    } else if (e.data === YT.PlayerState.ENDED && wantPlay) { yt.seekTo(0); yt.playVideo(); }   // loop
+  }
+  function onYtError(){                            // 101 / 150: the owner blocked embedding; 100: the video was removed. Fall back to a plain link.
+    wantPlay = false; showMusic(false);
+    musicBtn.title = 'Open on YouTube Music';
+    musicBtn.onclick = () => window.open('https://music.youtube.com/watch?v=' + VIDEO, '_blank', 'noopener');
+  }
+  // the button and M do the same thing; every page load starts silent
+  async function setMusic(on){
+    wantPlay = on;
+    if (!on && !yt) return;                        // never started: nothing to stop
+    let p;
+    try { p = await getPlayer(); } catch (err) { console.warn('The YouTube player could not load', err); wantPlay = false; return; }
+    if (!wantPlay && on) return;                   // switched off again while the player was still loading
+    if (on) p.playVideo();                         // the ease-in starts when YouTube reports that it is really playing (see onYtState)
+    else {
+      showMusic(false);                            // close the card now, let the sound fade out
+      fadeVolume(VOL, 0, 600, () => { p.pauseVideo(); p.setVolume(VOL); });
+    }
+  }
+  musicBtn.onclick = () => setMusic(!wantPlay);
+  try { localStorage.removeItem('music'); } catch { /* the old saved autoplay choice is no longer used */ }
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !ui.classList.contains('hidden')) { setPanel(false); tweak.focus(); }      // Escape closes the tweak panel
+    if (e.metaKey || e.ctrlKey || e.altKey || /input|textarea/i.test(e.target.tagName)) return;          // typing in the editor must not trigger shortcuts
+    const k = e.key.toLowerCase();
+    if (k === 'h' && document.body.dataset.view === 'shader') document.body.classList.toggle('ui-off');  // H: hide every bit of UI, just the shader
+    if (k === 'm') setMusic(!wantPlay);                                                                   // M: same as the music button
+  });
+
+  // ---------------- whiteboard: nodes ----------------
+  const nodes = {};
+  world.querySelectorAll('[data-id]').forEach(el => {
+    // pos.h = the left-to-right home (from the HTML); pos.v = the top-to-bottom home (computed in layoutVertical)
+    const n = { id: el.dataset.id, el, x: +el.dataset.x, y: +el.dataset.y, w: +el.dataset.w, pos: { h: [+el.dataset.x, +el.dataset.y], v: null } };
+    el.style.width = el.dataset.w + 'px';
+    el.style.left = n.x + 'px'; el.style.top = n.y + 'px';
+    nodes[n.id] = n;
+  });
+  const place = n => { n.el.style.left = n.x + 'px'; n.el.style.top = n.y + 'px'; };
+  const rect = n => ({ x: n.x, y: n.y, w: n.el.offsetWidth, h: n.el.offsetHeight });
+
+  // ---------------- whiteboard: camera ----------------
+  const view = { x: 0, y: 0, k: 1 }, MINK = .16, MAXK = 2.4;
+  function apply(){
+    world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
+    dotsPat.setAttribute('patternTransform', `translate(${view.x} ${view.y}) scale(${view.k})`);
+    $('zoomLabel').textContent = Math.round(view.k * 100) + '%';
+  }
+  function zoomAt(cx, cy, f){          // cx, cy in board pixels
+    const k = clamp(view.k * f, MINK, MAXK), r = k / view.k;
+    view.x = cx - (cx - view.x) * r; view.y = cy - (cy - view.y) * r; view.k = k; apply();
+  }
+  let raf = 0;
+  function animateTo(t, ms = 700){
+    cancelAnimationFrame(raf);
+    if (reduce) { Object.assign(view, t); apply(); return; }
+    const s = { ...view }, t0 = performance.now();
+    (function step(now){
+      const p = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - p, 3);
+      view.x = s.x + (t.x - s.x) * e; view.y = s.y + (t.y - s.y) * e; view.k = s.k + (t.k - s.k) * e; apply();
+      if (p < 1) raf = requestAnimationFrame(step);
+    })(t0);
+  }
+  function viewFor(ids, maxK = 1, minK = MINK){
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    ids.forEach(id => { const r = rect(nodes[id]); x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); });
+    const bw = board.clientWidth, bh = board.clientHeight, padX = bw < 760 ? 18 : 60, padTop = 84, padBot = 96;
+    const k = clamp(Math.min((bw - 2 * padX) / (x1 - x0), (bh - padTop - padBot) / (y1 - y0), maxK), minK, MAXK);
+    return { k, x: bw / 2 - (x0 + x1) / 2 * k, y: padTop + (bh - padTop - padBot) / 2 - (y0 + y1) / 2 * k };
+  }
+
+  // ---------------- whiteboard: two layouts of the same story ----------------
+  let flow = 'h', touched = false, tweening = false, flowRaf = 0;      // touched: the visitor dragged a box, so don't re-flow boxes under them
+  const bh = id => nodes[id].el.offsetHeight, bw = id => nodes[id].w;
+  // Top to bottom, computed from the boxes' real sizes: inputs in a row, then one centred column, with each step's branches on its left and right.
+  function layoutVertical(){
+    const P = {}, GAP = 130, SIDE = 70, STACK = 50;
+    let y = 0;
+    P.title = [-380, y]; y += bh('title') + 36;
+    P.sticky = [-380, y]; P.key = [-30, y]; y += Math.max(bh('sticky'), bh('key')) + 120;
+    const ins = ['clock', 'mouse', 'size'];
+    let x = -(ins.reduce((s, id) => s + bw(id), 0) + 100) / 2;
+    ins.forEach(id => { P[id] = [x, y]; x += bw(id) + 50; });
+    y += Math.max(...ins.map(bh)) + GAP;
+    P.js = [-bw('js') / 2, y]; y += bh('js') + GAP;
+    const group = (hub, left, right) => {         // a hub in the middle column, leaves stacked on either side
+      P[hub] = [-bw(hub) / 2, y];
+      let ly = y, ry = y;
+      left.forEach(id => { P[id] = [-bw(hub) / 2 - SIDE - bw(id), ly]; ly += bh(id) + STACK; });
+      right.forEach(id => { P[id] = [bw(hub) / 2 + SIDE, ry]; ry += bh(id) + STACK; });
+      y = Math.max(y + bh(hub), ly - STACK, ry - STACK) + GAP;
+    };
+    group('scene', ['surface', 'prism'], ['chrome', 'blob']);
+    P.bright = [-bw('bright') / 2, y]; y += bh('bright') + GAP;
+    P.grow = [-bw('grow') / 2, y]; y += bh('grow') + GAP;
+    group('finish', ['glow', 'grain'], ['colour', 'dither']);
+    P.screen = [-bw('screen') / 2, y];
+    for (const id in P) nodes[id].pos.v = P[id];
+  }
+  const snapTo = mode => Object.values(nodes).forEach(n => { [n.x, n.y] = n.pos[mode]; place(n); });
+  function setFlow(mode, animate = true){
+    if (mode === 'v') layoutVertical();
+    const changed = mode !== flow;
+    flow = mode; touched = false;
+    const sw = $('flowSwitch');
+    sw.setAttribute('aria-checked', String(mode === 'v'));
+    sw.setAttribute('aria-label', mode === 'v' ? 'Flow direction: top to bottom. Press to switch to left to right.' : 'Flow direction: left to right. Press to switch to top to bottom.');
+    const list = Object.values(nodes), start = list.map(n => [n.x, n.y]);
+    snapTo(mode);                                  // park every box at its new home just long enough to ask where the camera should go
+    const cam = stopView(stop), end = list.map(n => [n.x, n.y]);
+    if (!animate || reduce || !changed) { Object.assign(view, cam); apply(); drawWires(); return; }
+    list.forEach((n, i) => { [n.x, n.y] = start[i]; place(n); });
+    cancelAnimationFrame(raf); cancelAnimationFrame(flowRaf);
+    const v0 = { ...view }, t0 = performance.now(), D = 750; tweening = true;
+    (function step(now){
+      const p = Math.min(1, (now - t0) / D), e = p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+      list.forEach((n, i) => { n.x = start[i][0] + (end[i][0] - start[i][0]) * e; n.y = start[i][1] + (end[i][1] - start[i][1]) * e; place(n); });
+      view.x = v0.x + (cam.x - v0.x) * e; view.y = v0.y + (cam.y - v0.y) * e; view.k = v0.k + (cam.k - v0.k) * e; apply(); drawWires();
+      if (p < 1) flowRaf = requestAnimationFrame(step); else tweening = false;
+    })(t0);
+  }
+  $('flowSwitch').onclick = () => setFlow(flow === 'h' ? 'v' : 'h');
+  function relayout(){ if (flow === 'v' && !touched && !tweening) { layoutVertical(); snapTo('v'); } scheduleWires(); }
+
+  // guided tour: each stop frames a cluster of boxes
+  const STOPS = [
+    { label: 'Start', ids: ['title', 'sticky', 'key'], narrow: ['title'], minK: .4 },
+    // every stop is small enough to be read at about 100%, so the code in the boxes stays legible
+    { label: 'Time and your mouse', ids: ['clock', 'mouse'] },
+    { label: 'Window size, then the conductor', ids: ['size', 'js'] },
+    { label: 'Paint the scene', ids: ['scene'] },
+    { label: 'The surface and the chrome', ids: ['surface', 'chrome'] },
+    { label: 'The prism and the cursor blob', ids: ['prism', 'blob'] },
+    { label: 'Find the bright bits, grow back', ids: ['bright', 'grow'] },
+    { label: 'Develop the film', ids: ['finish'] },
+    { label: 'Glow and 80s colour', ids: ['glow', 'colour'] },
+    { label: 'Grain, tape and dither', ids: ['grain', 'dither'] },
+    { label: 'Your screen', ids: ['screen'] },
+  ];
+  let stop = 0;
+  function stopView(i){
+    const s = STOPS[i], narrow = board.clientWidth < 760 && s.narrow;
+    return viewFor(narrow ? s.narrow : s.ids, s.maxK || 1, s.minK || .5);        // never zoom out so far that the code stops being readable
+  }
+  function goStop(i, instant){
+    stop = clamp(i, 0, STOPS.length - 1);
+    const s = STOPS[stop], t = stopView(stop);
+    if (instant) { cancelAnimationFrame(raf); Object.assign(view, t); apply(); } else animateTo(t);
+    $('stopLabel').textContent = `${stop + 1} of ${STOPS.length} · ${s.label}`;
+    $('prev').disabled = stop === 0; $('next').disabled = stop === STOPS.length - 1; $('next').textContent = stop === 0 ? 'Start tour' : 'Next';
+  }
+  $('prev').onclick = () => goStop(stop - 1); $('next').onclick = () => goStop(stop + 1);
+  $('zIn').onclick = () => zoomAt(board.clientWidth / 2, board.clientHeight / 2, 1.25);
+  $('zOut').onclick = () => zoomAt(board.clientWidth / 2, board.clientHeight / 2, .8);
+  $('zFit').onclick = () => animateTo(viewFor(Object.keys(nodes), 1, MINK));
+
+  // ---------------- whiteboard: pointer gestures ----------------
+  const ptrs = new Map(); let gesture = null;
+  const local = e => { const r = board.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  board.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest('.dock, .zoom, .flowbar, .snip-open')) return;   // buttons over the board must stay clickable
+    cancelAnimationFrame(raf);
+    board.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, local(e));
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()]; gesture = { type: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 }; return;
+    }
+    // the boxes are fixed in place: a drag anywhere, on a box or on the empty board, moves the view
+    gesture = { type: 'pan', sx: e.clientX, sy: e.clientY, ox: view.x, oy: view.y };
+    board.classList.add('grabbing');
+  });
+  board.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, local(e));
+    if (!gesture) return;
+    if (gesture.type === 'pinch' && ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+      view.x += cx - gesture.cx; view.y += cy - gesture.cy;       // two fingers dragging = pan
+      if (gesture.d > 0) zoomAt(cx, cy, d / gesture.d); else apply();
+      Object.assign(gesture, { d, cx, cy });
+    } else if (gesture.type === 'pan') {
+      view.x = gesture.ox + e.clientX - gesture.sx; view.y = gesture.oy + e.clientY - gesture.sy; apply();
+    }
+  });
+  const endPtr = e => {
+    ptrs.delete(e.pointerId);
+    if (gesture && gesture.type === 'pinch' && ptrs.size < 2) gesture = null;
+    if (!ptrs.size) { gesture = null; board.classList.remove('grabbing'); }
+  };
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => board.addEventListener(t, endPtr));
+  board.addEventListener('wheel', e => {
+    e.preventDefault(); cancelAnimationFrame(raf);
+    if (e.ctrlKey || e.metaKey) { const p = local(e); zoomAt(p.x, p.y, Math.exp(-clamp(e.deltaY, -40, 40) * .012)); }   // pinch on a trackpad also arrives as ctrl + wheel
+    else { view.x -= e.deltaX; view.y -= e.deltaY; apply(); }
+  }, { passive: false });
+  board.addEventListener('keydown', e => {
+    const step = 70, cx = board.clientWidth / 2, cy = board.clientHeight / 2;
+    if (e.key === 'ArrowLeft') view.x += step; else if (e.key === 'ArrowRight') view.x -= step;
+    else if (e.key === 'ArrowUp') view.y += step; else if (e.key === 'ArrowDown') view.y -= step;
+    else if (e.key === '+' || e.key === '=') zoomAt(cx, cy, 1.2); else if (e.key === '-') zoomAt(cx, cy, .83);
+    else if (e.key === '0') animateTo(viewFor(Object.keys(nodes), 1, MINK)); else return;
+    e.preventDefault(); apply();
+  });
+
+  // ---------------- whiteboard: wires between boxes ----------------
+  // a/b = box ids, as/bs = side (t r b l) the wire leaves / enters, at/bt = where along that side (0..1).
+  // Only the wires that carry the story: the main flow (solid, animated arrows) and each step's branches (quiet dashes). No captions.
+  function wiresFor(mode){
+    const hz = mode === 'h', S = hz ? { as: 'r', bs: 'l' } : { as: 'b', bs: 't' };      // flow leaves a box's right (or bottom) and enters the next one's left (or top)
+    const at = (h, v) => hz ? h : v;
+    const flowWires = [
+      { a: 'clock',  b: 'js', bt: .2, cls: 'page' }, { a: 'mouse', b: 'js', bt: .5, cls: 'page' }, { a: 'size', b: 'js', bt: .8, cls: 'page' },
+      { a: 'js',     b: 'scene',  bt: at(.72, .5), cls: 'page' },
+      { a: 'scene',  b: 'bright', bt: at(.45, .5), cls: 'gpu' },
+      { a: 'bright', b: 'grow',   cls: 'gpu' },
+      { a: 'grow',   b: 'finish', bt: at(.3, .5), cls: 'gpu' },
+      { a: 'finish', b: 'screen', bt: at(.3, .5), cls: 'out' },
+    ].map(w => ({ ...S, ...w }));
+    // leaf, hub, side the leaf's wire leaves, side it enters the hub, where along the hub's side
+    const branches = (hz ? [
+      ['surface', 'scene', 'b', 't', .22], ['chrome', 'scene', 'b', 't', .78], ['prism', 'scene', 't', 'b', .22], ['blob', 'scene', 't', 'b', .78],
+      ['glow', 'finish', 'b', 't', .22], ['colour', 'finish', 'b', 't', .78], ['grain', 'finish', 't', 'b', .22], ['dither', 'finish', 't', 'b', .78],
+    ] : [
+      ['surface', 'scene', 'r', 'l', .18], ['prism', 'scene', 'r', 'l', .7], ['chrome', 'scene', 'l', 'r', .18], ['blob', 'scene', 'l', 'r', .7],
+      ['glow', 'finish', 'r', 'l', .2], ['grain', 'finish', 'r', 'l', .8], ['colour', 'finish', 'l', 'r', .2], ['dither', 'finish', 'l', 'r', .8],
+    ]).map(([a, b, as, bs, bt]) => ({ a, b, as, bs, bt, cls: 'gpu', kind: 'branch' }));
+    return [...flowWires, ...branches];
+  }
+  const DIR = { t: [0, -1], b: [0, 1], l: [-1, 0], r: [1, 0] };
+  function anchor(id, side, t = .5){
+    const r = rect(nodes[id]);
+    return side === 't' ? [r.x + r.w * t, r.y] : side === 'b' ? [r.x + r.w * t, r.y + r.h] : side === 'l' ? [r.x, r.y + r.h * t] : [r.x + r.w, r.y + r.h * t];
+  }
+  const mk = (name, attrs) => { const el = document.createElementNS(NS, name); for (const k in attrs) el.setAttribute(k, attrs[k]); return el; };
+  let wireRaf = 0;
+  const scheduleWires = () => { if (!wireRaf) wireRaf = requestAnimationFrame(() => { wireRaf = 0; drawWires(); }); };
+  function drawWires(){
+    if (how.hidden) return;
+    wiresSvg.querySelectorAll('path').forEach(n => n.remove());
+    for (const w of wiresFor(flow)) {
+      const p0 = anchor(w.a, w.as, w.at ?? .5), p1 = anchor(w.b, w.bs, w.bt ?? .5);
+      const d0 = DIR[w.as], d1 = DIR[w.bs], k = clamp(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * .42, 40, 280);
+      const c0 = [p0[0] + d0[0] * k, p0[1] + d0[1] * k], c1 = [p1[0] + d1[0] * k, p1[1] + d1[1] * k];
+      const end = w.kind === 'branch' ? p1 : [p1[0] + d1[0] * 3, p1[1] + d1[1] * 3];
+      const path = mk('path', { d: `M${p0} C${c0} ${c1} ${end}`, class: `${w.cls} ${w.kind === 'branch' ? 'branch' : 'flow'}`, 'data-a': w.a, 'data-b': w.b });
+      if (w.kind !== 'branch') path.setAttribute('marker-end', `url(#ah-${w.cls})`);
+      wiresSvg.appendChild(path);
+    }
+  }
+  // hovering a box lights up the wires touching it
+  Object.values(nodes).forEach(n => {
+    n.el.addEventListener('pointerenter', () => { wiresSvg.classList.add('dim'); wiresSvg.querySelectorAll('path').forEach(p => p.classList.toggle('hot', p.dataset.a === n.id || p.dataset.b === n.id)); });
+    n.el.addEventListener('pointerleave', () => { wiresSvg.classList.remove('dim'); wiresSvg.querySelectorAll('path').forEach(p => p.classList.remove('hot')); });
+  });
+  const ro = new ResizeObserver(relayout); Object.values(nodes).forEach(n => ro.observe(n.el));     // boxes change height as images and code arrive
+  world.querySelectorAll('img').forEach(i => i.addEventListener('load', relayout));
+  if (document.fonts) document.fonts.ready.then(relayout);
+  addEventListener('resize', () => { if (!how.hidden) goStop(stop, true); });
+
+  // ---------------- code view: the real sources, comments stripped, lightly coloured ----------------
+  const cvPre = $('cvPre'), cvTabs = $('cvTabs'), cvMeta = $('cvMeta');
+  let cvParts = null, cvKey = 'scene';
+  // drop // comments (whole-line ones disappear completely), trim trailing spaces, collapse runs of blank lines
+  function stripComments(src){
+    const out = []; let blank = true;
+    for (const raw of src.split('\n')) {
+      const line = raw.replace(/\/\/.*$/, '').replace(/\s+$/, '');
+      if (!line.trim()) { if (raw.includes('//') || blank) continue; blank = true; out.push(''); continue; }
+      blank = false; out.push(line);
+    }
+    while (out.length && !out[out.length - 1].trim()) out.pop();
+    return out.join('\n');
+  }
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const TOKENS = /(@\w+)|\b(fn|let|var|const|struct|return|if|else|for|while|loop|break|continue|discard)\b|\b(f32|i32|u32|bool|vec[234][fiu]?|mat[234]x[234]f?|array|sampler|texture_2d)\b|(\b\d+\.?\d*(?:e[+-]?\d+)?[fiu]?(?!\w)|\B\.\d+(?:e[+-]?\d+)?(?!\w))|\b([A-Za-z_]\w*)(?=\s*\()/g;
+  const JS_TOKENS = /('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|\b(const|let|var|function|return|if|else|for|while|new|await|async|of|in|true|false|null|undefined|this|throw|try|catch|typeof|class)\b|(\b\d+\.?\d*(?:e[+-]?\d+)?\b)|\b([A-Za-z_$][\w$]*)(?=\s*\()/g;
+  function hl(lang, line){        // colour one line of code
+    const e = esc(line);
+    if (lang === 'js') return e.replace(JS_TOKENS, (m, str, kw, num) => str ? `<i class="n">${m}</i>` : kw ? `<i class="k">${m}</i>` : num ? `<i class="n">${m}</i>` : `<i class="f">${m}</i>`);
+    return e.replace(TOKENS, (m, attr, kw, ty, num) =>
+      attr ? `<i class="a">${m}</i>` : kw ? `<i class="k">${m}</i>` : ty ? `<i class="t">${m}</i>` : num ? `<i class="n">${m}</i>` : `<i class="f">${m}</i>`);
+  }
+
+  // Which real code does each whiteboard box stand for? Each entry points into one of the code-tab parts.
+  //   fn: a whole function   |   from..to (+extra): a run of lines   |   find: a single line
+  const SNIPS = {
+    clock:   { part: 'page',  find: /udata\.set\(\[canvas\.width/ },
+    mouse:   { part: 'page',  from: /^\s*trail\.forEach\(\(t, i\) => \{/, to: /^\s*\}\);$/ },
+    size:    { part: 'page',  fn: /^function resize\(keep\)/ },
+    js:      { part: 'page',  fn: /^function frame\(/, max: 14 },
+    scene:   { part: 'scene', fn: /^fn mainImage\(/, max: 10 },
+    surface: { part: 'scene', from: /let q = p\.y \* FREQ/, to: /^}/ },
+    chrome:  { part: 'scene', fn: /^fn env\(/ },
+    prism:   { part: 'scene', from: /var col = vec3f\(0\.\);/, to: /col \/= ws;/ },
+    blob:    { part: 'scene', from: /let lensA = presence/, to: /outc = mix\(outc, ascii, lensA\);/, extra: 1 },
+    bright:  { part: 'bloom', fn: /^fn prefilter\(/ },
+    grow:    { part: 'bloom', fn: /^@fragment fn fs_up\(/ },
+    finish:  { part: 'post',  from: /var bloom = vec3f/, to: /c = tone\(c \* EXPOSURE\);/ },
+    glow:    { part: 'post',  from: /bloom \*= mix/, to: /var c = hdr \+ bloom/ },
+    colour:  { part: 'post',  from: /let lum = dot/, to: /c = c \* \(1\. - FADE\)/ },
+    grain:   { part: 'post',  from: /let gs = floor/, to: /c \*= 1\. - SCAN/ },
+    dither:  { part: 'post',  fn: /^fn bayer\(/ },
+    screen:  { part: 'bloom', fn: /^@fragment fn fs_comp\(/ },
+  };
+  function locate(lines, s){        // -> [first line, last line] (0-based) or null
+    const find = (re, from = 0) => { for (let i = from; i < lines.length; i++) if (re.test(lines[i])) return i; return -1; };
+    let a, b;
+    if (s.fn) {
+      a = find(s.fn); if (a < 0) return null;
+      let depth = 0, seen = false;
+      for (b = a; b < lines.length; b++) {
+        for (const ch of lines[b]) { if (ch === '{') { depth++; seen = true; } else if (ch === '}') depth--; }
+        if (seen && depth <= 0) break;
+      }
+    } else if (s.from) {
+      a = find(s.from); if (a < 0) return null;
+      b = find(s.to, a); if (b < 0) return null;
+      b += s.extra || 0;
+    } else { a = b = find(s.find); if (a < 0) return null; }
+    return [a, Math.min(b, lines.length - 1)];
+  }
+
+  // The parts come from the very strings the GPU compiles (shader.js), plus the page's own JavaScript read from shader.js itself,
+  // so what you read here cannot drift from what runs. They are ready once every script has loaded.
+  const partsReady = (async () => {
+    if (document.readyState !== 'complete') await new Promise(r => addEventListener('load', r, { once: true }));
+    cvParts = {
+      scene:   { label: 'Scene pass',  lang: 'wgsl', code: stripComments(PRESETS[0].src) },
+      post:    { label: 'Post pass',   lang: 'wgsl', code: stripComments(POST_SRC) },
+      bloom:   { label: 'Bloom chain', lang: 'wgsl', code: stripComments(POST_HEAD) },
+      helpers: { label: 'Helpers',     lang: 'wgsl', code: stripComments(HEAD + COMMON) },
+    };
+    try {
+      const text = (await (await fetch('shader.js')).text()).split('// ====== PART B')[1];
+      // not a Code-tab section: it only feeds the code blocks inside the four page-side whiteboard boxes
+      if (text) cvParts.page = { label: 'JavaScript', lang: 'js', hidden: true, code: stripComments(text.slice(text.indexOf('\n') + 1)) };
+    } catch (err) { console.warn('could not read shader.js for the JavaScript tab', err); }
+    Object.entries(cvParts).filter(([, p]) => !p.hidden).forEach(([key, p]) => {
+      const b = document.createElement('button'); b.textContent = p.label; b.dataset.key = key; b.setAttribute('role', 'tab');
+      b.onclick = () => showPart(key); cvTabs.appendChild(b);
+    });
+    buildSnippets();
+  })();
+
+  // put a block of the real code inside each whiteboard box
+  function buildSnippets(){
+    for (const [id, s] of Object.entries(SNIPS)) {
+      const p = cvParts[s.part], n = nodes[id]; if (!p || !n) continue;
+      const lines = p.code.split('\n'), r = locate(lines, s);
+      if (!r) { console.warn('no code found for box', id); continue; }
+      const [a, b] = r, max = s.max || 12, shown = lines.slice(a, Math.min(b, a + max - 1) + 1), more = (b - a + 1) - shown.length;
+      const box = document.createElement('div'); box.className = 'snip';
+      const own = !!p.hidden;      // page-side JavaScript has no Code-tab section to jump to
+      box.innerHTML = `<div class="snip-bar"><span>${own ? 'JavaScript, runs on the page' : `${p.label}, line${a === b ? '' : 's'} ${a + 1}${a === b ? '' : '–' + (b + 1)}`}</span>` +
+        `${own ? '' : `<button class="snip-open" data-part="${s.part}" data-a="${a}" data-b="${b}">Open in Code</button>`}</div>` +
+        `<pre style="--start:${own ? 0 : a}">${shown.map(l => `<span class="ln">${hl(p.lang, l) || ' '}</span>`).join('')}` +
+        `${more > 0 ? `<span class="more">⋯ ${more} more line${more > 1 ? 's' : ''}</span>` : ''}</pre>`;
+      n.el.appendChild(box);
+    }
+    scheduleWires();
+  }
+  let pendingRange = null;
+  world.addEventListener('click', e => {      // "Open in Code": jump to the same lines in the Code tab
+    const btn = e.target.closest('.snip-open'); if (!btn) return;
+    cvKey = btn.dataset.part; pendingRange = [+btn.dataset.a, +btn.dataset.b]; show('code', true);
+  });
+
+  async function buildCode(){ await partsReady; const r = pendingRange; pendingRange = null; showPart(cvKey, r); }
+  function showPart(key, range){
+    cvKey = key; const p = cvParts[key];
+    cvTabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.key === key)));
+    cvPre.innerHTML = p.code.split('\n').map((l, i) => `<span class="ln${range && i >= range[0] && i <= range[1] ? ' mark' : ''}">${hl(p.lang, l) || ' '}</span>`).join('');
+    const first = range && cvPre.children[range[0]];
+    cvPre.scrollTop = first ? Math.max(0, first.offsetTop - 70) : 0;
+    cvMeta.textContent = p.code.split('\n').length + ' lines';
+  }
+  $('cvCopy').onclick = async () => {
+    const text = cvParts[cvKey].code, btn = $('cvCopy');
+    try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
+    catch { const r = document.createRange(); r.selectNodeContents(cvPre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); btn.textContent = 'Selected, press Ctrl+C'; }
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+  };
+
+  apply();
+  show({ '#how': 'how', '#code': 'code' }[location.hash] || 'shader', false);
+})();
+</script>
+<script src="shader.js"></script>
+<script src="cursor.js"></script>
+</body>
+</html>

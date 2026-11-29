@@ -1,0 +1,15 @@
+{
+  "name": "vhsynth-tools",
+  "private": true,
+  "description": "Headless renders of the VHSynth shader (Dawn WebGPU for Node) and asset builders.",
+  "scripts": {
+    "stages": "node stages.mjs ../site/shader.js out/stages",
+    "og": "node og.mjs ../site/shader.js out/og",
+    "blob": "node blobtest.mjs ../site/shader.js out/blob",
+    "logo": "node mux.cjs 78"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6",
+    "webgpu": "^0.6.2"
+  }
+}
