@@ -573,7 +573,9 @@ const RANGES = { hue: [-Math.PI, Math.PI], sat: [0, 2], strength: [0, 2], thresh
 const undoStack = [];
 let lastPush = 0;
 const undoBtn = $('undoFx');
+let needsDraw = false;                              // a change made while paused: draw one frame so it shows (the clock stays put)
 function remember(){                               // one undo step per drag or click, not per pointer move
+  needsDraw = true;
   const now = performance.now();
   if (now - lastPush > 500) { undoStack.push({ ...prm }); if (undoStack.length > 50) undoStack.shift(); }
   lastPush = now; undoBtn.disabled = false;
@@ -582,7 +584,7 @@ function markLook(){
   const cur = Object.keys(LOOKS).find(k => LOOK_KEYS.every(key => Math.abs(LOOKS[k][key] - prm[key]) < 1e-3)) || '';
   document.querySelectorAll('#looks button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.look === cur)));
 }
-function applyValues(v){ Object.assign(prm, v); SLIDERS.forEach(s => s.sync()); markLook(); }
+function applyValues(v){ Object.assign(prm, v); SLIDERS.forEach(s => s.sync()); markLook(); needsDraw = true; }
 function undo(){ const prev = undoStack.pop(); if (prev) applyValues(prev); undoBtn.disabled = undoStack.length === 0; }
 undoBtn.onclick = undo;
 addEventListener('keydown', e => {
@@ -656,6 +658,7 @@ function resize(keep){
   }
   if (R) R.resize(canvas.width, canvas.height);
   updatePerfOut();
+  needsDraw = true;                 // resizing clears the canvas, so a paused shader must draw again
 }
 addEventListener('resize', () => resize(true)); resize();
 
@@ -664,7 +667,11 @@ let simT = 0, lastDraw = -1e9;     // simT is the shader's clock: it only runs w
 const udata = new Float32Array(40);  // struct U = res(2) mouse(2) time(1) +pad to 8 floats, then 8 x vec4 trail = 160 bytes
 function frame(now){
   requestAnimationFrame(frame);
-  if (window.shaderPaused || paused) { last = now; if (shotQueue.length) saveShot(); if (gif) gifTick(now); return; }   // no GPU work: the How tab, or the play/pause button
+  if (window.shaderPaused || paused) {   // no GPU work: the How tab, or the play/pause button. Paused, a change still draws one frame so it shows
+    last = now;
+    if (window.shaderPaused || !needsDraw) { if (shotQueue.length) saveShot(); if (gif) gifTick(now); return; }
+    needsDraw = false;
+  }
   if (fpsCap && now - lastDraw < 1000 / fpsCap - 3) return;   // frame-rate cap (3 ms of slack for display timing)
   lastDraw = now;
   const dt = Math.max(.001, (now - last) / 1000); last = now;
