@@ -83,19 +83,45 @@
   #tweakBtn { position: fixed; right: 14px; top: 12px; z-index: 9; display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 18px 0 14px; border-radius: 999px; font-size: 14px; }
   #tweakBtn svg { width: 18px; height: 18px; flex: none; }
   #tweakBtn:hover, #tweakBtn[aria-expanded="true"] { background: var(--ink); color: var(--bg); }
-  #ui { position: fixed; right: 14px; top: calc(var(--bar) + 4px); bottom: 64px; width: min(500px, calc(100vw - 28px)); overflow: auto;
-    display: flex; flex-direction: column; gap: 8px; z-index: 4; transition: opacity .25s; font: 13px/1.4 var(--mono); }
-  #ui.hidden { opacity: 0; pointer-events: none; }
-  .bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: 12px; align-items: center; background: rgba(7,7,11,.95); }
-  #ui button { background: var(--card); border: 0; border-radius: 8px; padding: 6px 10px; font-family: var(--mono); }
-  #ui button:hover { background: var(--card-2); }
-  #ui button.on { background: var(--ink); color: var(--bg); }
-  label.sl { display: grid; grid-template-columns: 6.6em 1fr 3.2em; align-items: center; gap: 10px; flex: 1 1 100%; padding: 3px 4px; }
+  /* the tweak panel: a full-height drawer on the right; it slides away and comes back with the Tweak button */
+  #ui { position: fixed; top: 0; right: 0; bottom: 0; height: 100vh; height: 100dvh; width: min(400px, 100vw); overflow: auto; overscroll-behavior: contain;
+    display: flex; flex-direction: column; z-index: 10; transition: transform .35s cubic-bezier(.2,.7,.2,1), opacity .25s, visibility 0s linear 0s;
+    font: 13px/1.4 var(--sans); color: var(--ink); background: rgba(12,13,19,.94); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border: 0; border-left: 1px solid rgba(255,255,255,.08); border-radius: 0; }
+  #ui.hidden { transform: translateX(104%); opacity: 0; visibility: hidden; pointer-events: none; transition: transform .35s cubic-bezier(.2,.7,.2,1), opacity .25s, visibility 0s linear .35s; }
+  body.panel-open #tweakBtn { opacity: 0; visibility: hidden; pointer-events: none; }
+  #tweakBtn { transition: opacity .2s, visibility 0s linear 0s; }
+  .ui-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px;
+    background: rgba(12,13,19,.98); border-bottom: 1px solid rgba(255,255,255,.07); }
+  .ui-head h2 { margin: 0; font-size: 14px; font-weight: 500; color: var(--ink); }
+  .ui-head button { display: inline-flex; align-items: center; gap: 8px; border: 0; padding: 6px 10px; border-radius: 8px; background: var(--card); color: var(--ink-2); font-size: 12px; transition: color .15s, background-color .15s; }
+  .ui-head button:hover { color: var(--ink); background: var(--card-2); }
+  .ui-head + .sec { border-top: 0; }
+  /* tweak panel: one card, sections split by hairlines, segmented choices, quiet actions, keycaps for shortcuts */
+  .sec { display: grid; gap: 10px; padding: 16px; border-top: 1px solid rgba(255,255,255,.07); }
+  .sec:first-child { border-top: 0; }
+  .sec-title { margin: 0; font-size: 12px; color: var(--ink-2); }
+  .seg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255,255,255,.05); }
+  .seg button { flex: 1 1 0; min-width: 0; border: 0; padding: 6px 8px; border-radius: 8px; background: transparent; color: var(--ink-2); font-size: 13px; transition: background-color .15s, color .15s; }
+  .seg button:hover { color: var(--ink); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+  .act { display: flex; flex-wrap: wrap; gap: 6px; }
+  .act button { display: inline-flex; align-items: center; gap: 8px; border: 0; padding: 7px 12px; border-radius: 8px; background: var(--card); color: var(--ink); font-size: 13px; transition: background-color .15s; }
+  .act button:hover { background: var(--card-2); }
+  .act button:disabled { color: var(--ink-2); background: var(--card); cursor: default; opacity: .5; }
+  .act button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+  kbd { font: 11px/1 var(--mono); padding: 3px 5px; border-radius: 5px; border: 1px solid rgba(255,255,255,.16); border-bottom-width: 2px; color: var(--ink-2); }
+  .act button[aria-pressed="true"] kbd { border-color: rgba(7,7,11,.25); color: var(--bg); }
+  label.sl { display: grid; grid-template-columns: 6.8em 1fr 3.2em; align-items: center; gap: 12px; padding: 2px 0; font-size: 13px; color: var(--ink-2); }
   label.sl input { min-width: 0; accent-color: var(--ink); }
-  label.sl output { text-align: right; color: var(--ink); }
-  #editorWrap { display: none; border-radius: 12px; overflow: hidden; flex: 0 0 auto; background: rgba(7,7,11,.94); }
+  label.sl output { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+  .perf-out { font: 12px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+  #tabs { display: flex; gap: 6px; padding: 0 0 12px; }
+  #tabs button { border: 0; padding: 6px 10px; border-radius: 8px; background: var(--card); color: var(--ink-2); font-size: 12px; }
+  #tabs button:hover { color: var(--ink); }
+  #tabs button.on { background: var(--ink); color: var(--bg); }
+  #editorWrap { display: none; border-top: 1px solid rgba(255,255,255,.07); padding: 16px 16px 0; overflow: hidden; }
   #editorWrap.open { display: block; }
-  #tabs { display: flex; gap: 6px; padding: 8px 8px 0; }
   textarea { width: 100%; height: 46vh; resize: vertical; background: transparent; color: #cfd2ff; border: 0; outline: 0;
     padding: 12px; font: inherit; tab-size: 2; white-space: pre; }
   #err { margin: 0; padding: 8px 12px; color: #ff8a8a; white-space: pre-wrap; max-height: 120px; overflow: auto; display: none; }
@@ -109,10 +135,6 @@
   @media (hover: none) { #hint { display: none; } }       /* no keyboard on touch screens */
   @media (max-width: 920px) { #hint { display: none; } }   /* too narrow for the hint and the view counter side by side */
 
-  /* looks: the chosen one is shown pressed */
-  #looks button[aria-pressed="true"], #perf button[aria-pressed="true"], #perfRate button[aria-pressed="true"], #playBtn[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
-  .perf-label { align-self: center; font: 12px/1 var(--mono); color: var(--ink-2); margin-right: 2px; }
-  .perf-out { align-self: center; margin-left: auto; font: 12px/1 var(--mono); color: var(--ink-2); white-space: nowrap; }
 
   /* H: hide ALL of the UI (header, logo, tweak, caption, music) so the shader is all that is left */
   /* (the "now playing" card is deliberately NOT hidden by H: YouTube requires its player to stay visible while it plays. Press M to stop the music.) */
@@ -217,6 +239,8 @@
   .btn:hover:not(:disabled) { background: var(--ink); color: var(--bg); }
   .btn:disabled { opacity: .35; cursor: default; }
   .flowbar { position: absolute; left: 16px; bottom: 18px; z-index: 6; padding: 6px; border-radius: 12px; background: var(--card); }
+  #flowExport { margin-left: 6px; border: 0; padding: 6px 12px; border-radius: 999px; background: var(--card-2); color: var(--ink-2); font-size: 13px; transition: color .15s, background-color .15s; }
+  #flowExport:hover { color: var(--ink); background: rgba(255,255,255,.12); }
   #flowSwitch { position: relative; display: grid; grid-template-columns: 1fr 1fr; align-items: center; border: 0; padding: 3px; border-radius: 999px; background: var(--card-2); color: var(--ink-2); font-size: 13px; }
   #flowSwitch span { position: relative; z-index: 1; padding: 6px 14px; white-space: nowrap; text-align: center; transition: color .2s; }
   #flowSwitch i { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 999px; background: var(--ink); transition: transform .3s cubic-bezier(.2,.8,.2,1); }
@@ -336,37 +360,52 @@
 
 <button id="tweakBtn" class="glass" aria-expanded="false" aria-controls="ui" aria-label="Tweak the shader">
   <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg>
-  <span>tweak</span>
+  <span>Tweak</span>
 </button>
-<div id="ui" class="hidden">
-  <div class="bar">
-    <label class="sl">bloom <input id="sStrength" type="range" min="0" max="2" step="0.01"><output></output></label>
-    <label class="sl">threshold <input id="sThresh" type="range" min="0" max="2" step="0.01"><output></output></label>
-    <label class="sl">spread <input id="sScatter" type="range" min="0" max="1" step="0.01"><output></output></label>
-  </div>
-  <div class="bar" id="looks" role="group" aria-label="Looks">
-    <button data-look="chrome" aria-pressed="true">chrome</button><button data-look="ember" aria-pressed="false">ember</button><button data-look="ice" aria-pressed="false">ice</button><button data-look="mono" aria-pressed="false">mono</button>
-  </div>
-  <div class="bar">
-    <label class="sl">hue <input id="sHue" type="range" min="-180" max="180" step="1"><output></output></label>
-    <label class="sl">saturation <input id="sSat" type="range" min="0" max="2" step="0.01"><output></output></label>
-    <label class="sl">blob shift <input id="sBlob" type="range" min="0" max="1" step="0.01"><output></output></label>
-    <button id="undoFx" disabled title="Undo (Ctrl+Z)">undo</button><button id="resetFx">reset</button><button id="copyLook" title="Copy a link that opens this exact look">copy look</button>
-  </div>
-  <div class="bar" id="perf" role="group" aria-label="Quality">
-    <span class="perf-label">performance</span>
-    <button data-q="auto" aria-pressed="true" title="Starts at 1.5x and lowers the resolution if the GPU struggles">auto</button><button data-q="fastest" aria-pressed="false">fastest</button><button data-q="balanced" aria-pressed="false">balanced</button><button data-q="quality" aria-pressed="false">quality</button><button data-q="ultra" aria-pressed="false">ultra</button>
-  </div>
-  <div class="bar" id="perfRate" role="group" aria-label="Frame rate">
-    <span class="perf-label">frame rate</span>
-    <button data-fps="0" aria-pressed="true">display</button><button data-fps="60" aria-pressed="false">60</button><button data-fps="30" aria-pressed="false">30</button><button data-fps="15" aria-pressed="false">15</button>
-  </div>
-  <div class="bar">
-    <button id="playBtn" title="Play / pause (Space or P)" aria-pressed="false">pause</button><output id="perfOut" class="perf-out"></output>
-  </div>
-  <div class="bar"><button id="toggleEditor">&lt;/&gt; edit shaders (WGSL)</button><button id="shot">save png</button></div>
+<div id="ui" class="hidden" role="region" aria-label="Tweak the shader">
+  <header class="ui-head">
+    <h2>Tweak</h2>
+    <button id="uiHide" type="button" aria-controls="ui">Hide <kbd>Esc</kbd></button>
+  </header>
+  <section class="sec" aria-label="Look">
+    <p class="sec-title">Look</p>
+    <div class="seg" id="looks" role="group" aria-label="Look presets">
+      <button data-look="chrome" aria-pressed="true">Chrome</button><button data-look="ember" aria-pressed="false">Ember</button><button data-look="ice" aria-pressed="false">Ice</button><button data-look="mono" aria-pressed="false">Mono</button>
+    </div>
+    <label class="sl">Bloom <input id="sStrength" type="range" min="0" max="2" step="0.01"><output></output></label>
+    <label class="sl">Threshold <input id="sThresh" type="range" min="0" max="2" step="0.01"><output></output></label>
+    <label class="sl">Spread <input id="sScatter" type="range" min="0" max="1" step="0.01"><output></output></label>
+    <label class="sl">Hue <input id="sHue" type="range" min="-180" max="180" step="1"><output></output></label>
+    <label class="sl">Saturation <input id="sSat" type="range" min="0" max="2" step="0.01"><output></output></label>
+    <label class="sl">Blob shift <input id="sBlob" type="range" min="0" max="1" step="0.01"><output></output></label>
+  </section>
+  <section class="sec" aria-label="Quality">
+    <p class="sec-title">Quality</p>
+    <div class="seg" id="perf" role="group" aria-label="Quality">
+      <button data-q="auto" aria-pressed="true" title="Starts at 1.5x and lowers the resolution if the GPU struggles">Auto</button><button data-q="fastest" aria-pressed="false">Fastest</button><button data-q="balanced" aria-pressed="false">Balanced</button><button data-q="quality" aria-pressed="false">Quality</button><button data-q="ultra" aria-pressed="false">Ultra</button>
+    </div>
+    <div class="seg" id="perfRate" role="group" aria-label="Frame rate">
+      <button data-fps="0" aria-pressed="true">Display</button><button data-fps="60" aria-pressed="false">60 fps</button><button data-fps="30" aria-pressed="false">30 fps</button><button data-fps="15" aria-pressed="false">15 fps</button>
+    </div>
+    <output id="perfOut" class="perf-out"></output>
+  </section>
+  <section class="sec" aria-label="Playback and actions">
+    <p class="sec-title">Playback</p>
+    <div class="act">
+      <button id="playBtn" title="Play or pause" aria-pressed="false"><span id="playLabel">Pause</span><kbd>Space</kbd></button>
+      <button id="undoFx" disabled title="Undo the last change">Undo <kbd>Ctrl+Z</kbd></button>
+      <button id="resetFx">Reset</button>
+      <button id="copyLook" title="Copy a link that opens this exact look">Copy link</button>
+    </div>
+  </section>
+  <section class="sec">
+    <div class="act">
+      <button id="toggleEditor">Edit shader (WGSL)</button>
+      <button id="shot">Save PNG</button>
+    </div>
+  </section>
   <div id="editorWrap">
-    <div id="tabs"><button data-tab="scene">scene pass</button><button data-tab="post">post pass (bloom + grade)</button></div>
+    <div id="tabs"><button data-tab="scene">Scene pass</button><button data-tab="post">Post pass (bloom and grade)</button></div>
     <textarea id="code" spellcheck="false"></textarea><pre id="err"></pre>
   </div>
 </div>
@@ -516,6 +555,7 @@
     </div>
     <div class="flowbar">
       <button id="flowSwitch" role="switch" aria-checked="false" aria-label="Flow direction: left to right. Press to switch to top to bottom."><i aria-hidden="true"></i><span>→ Horizontal</span><span>↓ Vertical</span></button>
+      <button id="flowExport" type="button" title="Save this flow as an SVG file">Export SVG</button>
     </div>
     <div class="zoom" role="group" aria-label="Zoom">
       <button class="btn" id="zOut" aria-label="Zoom out">−</button><output id="zoomLabel">100%</output><button class="btn" id="zIn" aria-label="Zoom in">+</button>
@@ -575,8 +615,9 @@
     if (e.key === '2') show('how', true);
     if (e.key === '3') show('code', true);
   });
-  function setPanel(open){ ui.classList.toggle('hidden', !open); tweak.setAttribute('aria-expanded', String(open)); tweak.querySelector('span').textContent = open ? 'close' : 'tweak'; }
+  function setPanel(open){ ui.classList.toggle('hidden', !open); document.body.classList.toggle('panel-open', open); tweak.setAttribute('aria-expanded', String(open)); tweak.querySelector('span').textContent = open ? 'close' : 'tweak'; }
   tweak.onclick = () => setPanel(ui.classList.contains('hidden'));
+  $('uiHide').onclick = () => { setPanel(false); tweak.focus(); };
   $('introGo').onclick = () => show('how', true);
   $('nogpuGo').onclick = () => show('how', true);
 
@@ -745,6 +786,40 @@
     })(t0);
   }
   $('flowSwitch').onclick = () => setFlow(flow === 'h' ? 'v' : 'h');
+
+  // export the flow as it is laid out right now: the boxes and their wires, as a PNG (or an SVG if the browser refuses the raster)
+  function saveBlob(blob, name){
+    const a = document.createElement('a'), url = URL.createObjectURL(blob);
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+  function exportFlow(){
+    const list = Object.values(nodes), pad = 56, S = 2;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    list.forEach(n => { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + n.el.offsetWidth); y1 = Math.max(y1, n.y + n.el.offsetHeight); });
+    const W = Math.ceil(x1 - x0 + pad * 2), H = Math.ceil(y1 - y0 + pad * 2);
+    const copy = world.cloneNode(true);
+    copy.removeAttribute('id'); copy.removeAttribute('style');
+    copy.setAttribute('style', `position:absolute;left:${pad - x0}px;top:${pad - y0}px;width:0;height:0;`);
+    const css = [...document.styleSheets].map(s => { try { return [...s.cssRules].map(r => r.cssText).join('\n'); } catch (e) { return ''; } }).join('\n');
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--board').trim() || '#0b0c10';
+    const name = `vhsynth-flow-${flow === 'v' ? 'top-to-bottom' : 'left-to-right'}`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+      `<foreignObject x="0" y="0" width="${W}" height="${H}"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${W}px;height:${H}px;overflow:hidden;background:${bg};">` +
+      `<style>${css}</style>${copy.outerHTML}</div></foreignObject></svg>`;
+    const fallback = () => saveBlob(new Blob([svg], { type: 'image/svg+xml' }), name + '.svg');
+    const img = new Image(), url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas'); c.width = W * S; c.height = H * S;
+        const g = c.getContext('2d'); g.scale(S, S); g.drawImage(img, 0, 0);
+        c.toBlob(b => { if (b) saveBlob(b, name + '.png'); else fallback(); URL.revokeObjectURL(url); }, 'image/png');
+      } catch (e) { fallback(); URL.revokeObjectURL(url); }
+    };
+    img.onerror = () => { fallback(); URL.revokeObjectURL(url); };
+    img.src = url;
+  }
+  $('flowExport').onclick = exportFlow;
   function relayout(){ if (flow === 'v' && !touched && !tweening) { layoutVertical(); snapTo('v'); } scheduleWires(); }
 
   // guided tour: each stop frames a cluster of boxes

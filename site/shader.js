@@ -589,9 +589,9 @@ $('copyLook').onclick = async () => {
   const u = new URL(location.href); u.hash = '';
   u.search = '?look=' + LOOK_KEYS.map(k => +prm[k].toFixed(3)).join(',');
   const btn = $('copyLook');
-  try { await navigator.clipboard.writeText(u.toString()); btn.textContent = 'copied'; }
-  catch { btn.textContent = 'copy failed'; }
-  setTimeout(() => { btn.textContent = 'copy look'; }, 1600);
+  try { await navigator.clipboard.writeText(u.toString()); btn.textContent = 'Copied'; }
+  catch { btn.textContent = 'Copy failed'; }
+  setTimeout(() => { btn.textContent = 'Copy link'; }, 1600);
 };
 // opening a shared link: ?look=hue,sat,strength,thresh,scatter,blob (each one clamped to its slider's range)
 (() => {
@@ -630,8 +630,9 @@ function updatePerfOut(){
 function markPerf(){
   document.querySelectorAll('#perf button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.q === quality)));
   document.querySelectorAll('#perfRate button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.fps === fpsCap)));
-  const p = document.getElementById('playBtn');
-  if (p) { p.textContent = paused ? 'play' : 'pause'; p.setAttribute('aria-pressed', String(paused)); }
+  const p = document.getElementById('playBtn'), label = document.getElementById('playLabel');
+  if (p) { p.setAttribute('aria-pressed', String(paused)); }
+  if (label) { label.textContent = paused ? 'Play' : 'Pause'; }
   updatePerfOut();
 }
 function setQuality(q){ quality = q; adapt = q === 'auto'; dprCap = QUALITY[q]; resize(true); markPerf(); }
