@@ -541,8 +541,13 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showTab
 let deb; code.addEventListener('input', () => { srcs[cur] = code.value; const w = cur; clearTimeout(deb); deb = setTimeout(() => tryBuild(w), 250); });
 code.addEventListener('keydown', e => { if (e.key === 'Tab'){ e.preventDefault(); document.execCommand('insertText', false, '  '); } e.stopPropagation(); });
 $('toggleEditor').onclick = () => $('editorWrap').classList.toggle('open');
-let shotRequested = false;
-$('shot').onclick = () => { shotRequested = true; };
+// ---- export: PNG, SVG and GIF of the shader (the grab happens inside the draw, so it is the frame on screen) ----
+let shotQueue = [];                  // 'png' | 'svg' requests, saved on the next drawn frame
+let gif = null;                      // { frames, w, h, last, t0 } while a GIF is being recorded
+const GIF = { frames: 48, every: 80, width: 400 };    // 48 frames, at most one every 80 ms (about 12 fps): a few seconds, a few MB
+$('shot').onclick = () => { shotQueue.push('png'); };
+$('shotSvg').onclick = () => { shotQueue.push('svg'); };
+$('shotGif').onclick = () => { if (!gif) gif = { frames: [], w: 0, h: 0, last: -1e9 }; $('shotGif').textContent = 'GIF 0/' + GIF.frames; };
 // (the H shortcut, which hides all the UI, lives in index.html because it also has to hide the header and buttons)
 
 // ---- bloom + colour sliders ----
@@ -659,7 +664,7 @@ let simT = 0, lastDraw = -1e9;     // simT is the shader's clock: it only runs w
 const udata = new Float32Array(40);  // struct U = res(2) mouse(2) time(1) +pad to 8 floats, then 8 x vec4 trail = 160 bytes
 function frame(now){
   requestAnimationFrame(frame);
-  if (window.shaderPaused || paused) { last = now; if (shotRequested) saveShot(); return; }   // no GPU work: the How tab, or the play/pause button
+  if (window.shaderPaused || paused) { last = now; if (shotQueue.length) saveShot(); if (gif) gifTick(now); return; }   // no GPU work: the How tab, or the play/pause button
   if (fpsCap && now - lastDraw < 1000 / fpsCap - 3) return;   // frame-rate cap (3 ms of slack for display timing)
   lastDraw = now;
   const dt = Math.max(.001, (now - last) / 1000); last = now;
@@ -680,11 +685,79 @@ function frame(now){
   udata.set([canvas.width, canvas.height, mouse.x, mouse.y, simT, prm.blob]);
   R.draw(ctx.getCurrentTexture().createView(), udata, prm);
 
-  if (shotRequested) saveShot();
+  if (gif) gifTick(now);
+  if (shotQueue.length) saveShot();
+}
+function saveFile(blob, name){
+  const a = document.createElement('a'), url = URL.createObjectURL(blob);
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 function saveShot(){   // grab the canvas (same task as the draw while running; the last frame while paused)
-  shotRequested = false;
-  canvas.toBlob(b => { const a = document.createElement('a'); a.download = 'vhsynth.png'; a.href = URL.createObjectURL(b); a.click(); });
+  const modes = shotQueue; shotQueue = [];
+  if (modes.includes('svg')) {          // an SVG that wraps the frame as a picture: the shader is a bitmap, so this is not vector art
+    const w = canvas.width, h = canvas.height, png = canvas.toDataURL('image/png');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><image width="${w}" height="${h}" href="${png}"/></svg>`;
+    saveFile(new Blob([svg], { type: 'image/svg+xml' }), 'vhsynth.svg');
+  }
+  if (modes.includes('png')) canvas.toBlob(b => saveFile(b, 'vhsynth.png'), 'image/png');
+}
+// GIF: copy each frame into a small canvas and quantize it to a fixed 256-colour palette (3 bits red, 3 green, 2 blue)
+let gifCv = null;
+function gifTick(now){
+  if (now - gif.last < GIF.every) return;
+  gif.last = now;
+  const w = GIF.width, h = Math.round(w * canvas.height / canvas.width);
+  if (!gifCv) gifCv = document.createElement('canvas');
+  gifCv.width = w; gifCv.height = h;
+  const g = gifCv.getContext('2d', { willReadFrequently: true });
+  g.drawImage(canvas, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data, idx = new Uint8Array(w * h);
+  for (let i = 0, j = 0; i < idx.length; i++, j += 4) idx[i] = ((d[j] >> 5) << 5) | ((d[j + 1] >> 5) << 2) | (d[j + 2] >> 6);
+  gif.w = w; gif.h = h; gif.frames.push(idx);
+  if (gif.t0 === undefined) gif.t0 = now;
+  if (gif.frames.length < GIF.frames) { $('shotGif').textContent = 'GIF ' + gif.frames.length + '/' + GIF.frames; return; }
+  // play back at the speed it was recorded, whatever the GPU managed (GIF delays are in hundredths of a second)
+  const delay = Math.max(2, Math.round((now - gif.t0) / (GIF.frames - 1) / 10));
+  const bytes = gifEncode(w, h, gif.frames, delay);
+  gif = null; $('shotGif').textContent = 'GIF';
+  saveFile(new Blob([bytes], { type: 'image/gif' }), 'vhsynth.gif');
+}
+// a minimal GIF89a writer: a global 256-colour table, one image per frame, LZW with a fixed 9-bit code width
+function gifEncode(w, h, frames, delay){
+  const out = [], str = s => { for (const c of s) out.push(c.charCodeAt(0)); }, u16 = v => out.push(v & 255, (v >> 8) & 255);
+  str('GIF89a'); u16(w); u16(h); out.push(0xF7, 0, 0);
+  for (let i = 0; i < 256; i++) out.push((i >> 5) * 36, ((i >> 2) & 7) * 36, (i & 3) * 85);
+  out.push(0x21, 0xFF, 11); str('NETSCAPE2.0'); out.push(3, 1, 0, 0, 0);          // loop forever
+  for (const px of frames) {
+    out.push(0x21, 0xF9, 4, 0, delay & 255, delay >> 8, 0, 0);                    // frame delay
+    out.push(0x2C); u16(0); u16(0); u16(w); u16(h); out.push(0);
+    out.push(8);                                                                  // minimum code size
+    const data = lzw(px, 8);
+    for (let i = 0; i < data.length; i += 255) { const n = Math.min(255, data.length - i); out.push(n); for (let j = 0; j < n; j++) out.push(data[i + j]); }
+    out.push(0);
+  }
+  out.push(0x3B);
+  return new Uint8Array(out);
+}
+function lzw(pixels, minCode){
+  const clear = 1 << minCode, eoi = clear + 1, WIDTH = minCode + 1, LIMIT = 500;   // reset before the table reaches the 9-bit limit
+  const out = []; let acc = 0, bits = 0;
+  const emit = code => { acc |= code << bits; bits += WIDTH; while (bits >= 8) { out.push(acc & 255); acc >>= 8; bits -= 8; } };
+  const dict = new Map(); let next = eoi + 1;
+  emit(clear);
+  let prefix = pixels[0];
+  for (let i = 1; i < pixels.length; i++) {
+    const k = pixels[i], key = prefix * 256 + k, found = dict.get(key);
+    if (found !== undefined) { prefix = found; continue; }
+    emit(prefix);
+    if (next < LIMIT) { dict.set(key, next); next++; }
+    else { emit(clear); dict.clear(); next = eoi + 1; }
+    prefix = k;
+  }
+  emit(prefix); emit(eoi);
+  if (bits > 0) out.push(acc & 255);
+  return out;
 }
 
 // performance section and play/pause
