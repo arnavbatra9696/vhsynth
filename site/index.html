@@ -107,6 +107,12 @@
   body.ui-off #hint { animation: hintfade 1s 4s forwards; }
   @keyframes hintfade { to { opacity: 0; } }
   @media (hover: none) { #hint { display: none; } }       /* no keyboard on touch screens */
+  @media (max-width: 920px) { #hint { display: none; } }   /* too narrow for the hint and the view counter side by side */
+
+  /* looks: the chosen one is shown pressed */
+  #looks button[aria-pressed="true"], #perf button[aria-pressed="true"], #perfRate button[aria-pressed="true"], #playBtn[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+  .perf-label { align-self: center; font: 12px/1 var(--mono); color: var(--ink-2); margin-right: 2px; }
+  .perf-out { align-self: center; margin-left: auto; font: 12px/1 var(--mono); color: var(--ink-2); white-space: nowrap; }
 
   /* H: hide ALL of the UI (header, logo, tweak, caption, music) so the shader is all that is left */
   /* (the "now playing" card is deliberately NOT hidden by H: YouTube requires its player to stay visible while it plays. Press M to stop the music.) */
@@ -124,6 +130,11 @@
   @keyframes eq { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
   @media (prefers-reduced-motion: reduce) { #musicBtn[aria-pressed="true"] .eq i { animation: none; transform: scaleY(.8); } }
   body:not([data-view="shader"]) #musicBtn { top: 12px; bottom: auto; }
+  /* view counter: tiny text just left of the music button. Hidden until the count loads, and with the rest of the UI (H, other tabs) */
+  #views { position: fixed; right: 66px; bottom: 26px; z-index: 2; margin: 0; font: 12px/1 var(--mono); color: var(--ink-2); white-space: nowrap; pointer-events: none;
+    text-shadow: 0 1px 10px #000, 0 0 3px #000; opacity: 0; transition: opacity .6s; }
+  #views.on { opacity: 1; }
+  body.ui-off #views, body.no-gpu #views, body:not([data-view="shader"]) #views { display: none; }
   /* the YouTube player: its rules say it must stay visible (at least 200 x 200) while it plays, so it is a small "now playing" card with the track credit */
   #ytCard { position: fixed; right: 14px; bottom: 62px; z-index: 8; width: 200px; display: flex; flex-direction: column; align-items: flex-end;
     opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .35s, transform .35s, visibility 0s linear .35s; }
@@ -283,6 +294,7 @@
     #tweakBtn { width: 44px; padding: 0; justify-content: center; }
     #tweakBtn span { display: none; }
     #musicBtn { top: 68px; bottom: auto; }
+    #views { bottom: auto; top: 82px; }
     body:not([data-view="shader"]) #musicBtn { top: 12px; }
     #ytCard, body:not([data-view="shader"]) #ytCard { bottom: auto; top: 116px; }
     body:not([data-view="shader"]) #ytCard { top: 60px; }
@@ -332,11 +344,25 @@
     <label class="sl">threshold <input id="sThresh" type="range" min="0" max="2" step="0.01"><output></output></label>
     <label class="sl">spread <input id="sScatter" type="range" min="0" max="1" step="0.01"><output></output></label>
   </div>
+  <div class="bar" id="looks" role="group" aria-label="Looks">
+    <button data-look="chrome" aria-pressed="true">chrome</button><button data-look="ember" aria-pressed="false">ember</button><button data-look="ice" aria-pressed="false">ice</button><button data-look="mono" aria-pressed="false">mono</button>
+  </div>
   <div class="bar">
     <label class="sl">hue <input id="sHue" type="range" min="-180" max="180" step="1"><output></output></label>
     <label class="sl">saturation <input id="sSat" type="range" min="0" max="2" step="0.01"><output></output></label>
     <label class="sl">blob shift <input id="sBlob" type="range" min="0" max="1" step="0.01"><output></output></label>
-    <button id="resetFx">reset</button>
+    <button id="undoFx" disabled title="Undo (Ctrl+Z)">undo</button><button id="resetFx">reset</button><button id="copyLook" title="Copy a link that opens this exact look">copy look</button>
+  </div>
+  <div class="bar" id="perf" role="group" aria-label="Quality">
+    <span class="perf-label">performance</span>
+    <button data-q="auto" aria-pressed="true" title="Starts at 1.5x and lowers the resolution if the GPU struggles">auto</button><button data-q="fastest" aria-pressed="false">fastest</button><button data-q="balanced" aria-pressed="false">balanced</button><button data-q="quality" aria-pressed="false">quality</button><button data-q="ultra" aria-pressed="false">ultra</button>
+  </div>
+  <div class="bar" id="perfRate" role="group" aria-label="Frame rate">
+    <span class="perf-label">frame rate</span>
+    <button data-fps="0" aria-pressed="true">display</button><button data-fps="60" aria-pressed="false">60</button><button data-fps="30" aria-pressed="false">30</button><button data-fps="15" aria-pressed="false">15</button>
+  </div>
+  <div class="bar">
+    <button id="playBtn" title="Play / pause (Space or P)" aria-pressed="false">pause</button><output id="perfOut" class="perf-out"></output>
   </div>
   <div class="bar"><button id="toggleEditor">&lt;/&gt; edit shaders (WGSL)</button><button id="shot">save png</button></div>
   <div id="editorWrap">
@@ -360,6 +386,7 @@
 <button id="musicBtn" class="glass" aria-pressed="false" title="Music · press M" aria-label="Play background music: Rave Out by Turno, Skepsis and Charlotte Plank">
   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
 </button>
+<p id="views" hidden><span>0</span> views</p>
 
 <!-- ============ VIEW 2: how it works, an infinite whiteboard ============ -->
 <section id="how" hidden aria-label="How it works, as a diagram you can move around">
@@ -981,6 +1008,24 @@
 
   apply();
   show({ '#how': 'how', '#code': 'code' }[location.hash] || 'shader', false);
+
+  // view counter (api/views.mjs): POST adds this visit once per tab session, GET just reads the total
+  async function loadViews(){
+    let counted = false;
+    try { counted = sessionStorage.getItem('viewCounted') === '1'; } catch {}
+    try {
+      const r = await fetch('/api/views', { method: counted ? 'GET' : 'POST' });
+      if (!r.ok) return;
+      const { views } = await r.json();
+      try { sessionStorage.setItem('viewCounted', '1'); } catch {}
+      if (!(views > 0)) return;
+      const el = $('views');
+      el.firstElementChild.textContent = views.toLocaleString('en-US');
+      el.lastChild.textContent = views === 1 ? ' view' : ' views';
+      el.hidden = false; requestAnimationFrame(() => el.classList.add('on'));
+    } catch { /* no counter offline or locally; the badge just stays hidden */ }
+  }
+  addEventListener('load', () => setTimeout(loadViews, 1200), { once: true });
 })();
 </script>
 <script src="shader.js"></script>

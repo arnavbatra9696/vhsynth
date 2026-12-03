@@ -553,10 +553,57 @@ const SLIDERS = [['sStrength', 'strength', 0, 1, 2], ['sThresh', 'thresh', 0, 1,
                  ['sHue', 'hue', 0, Math.PI / 180, 0], ['sSat', 'sat', 0, 1, 2], ['sBlob', 'blob', 0, 1, 2]].map(([id, key, off, scale, digits]) => {
   const el = $(id), out = el.parentElement.querySelector('output');
   const sync = () => { el.value = prm[key] / scale - off; out.textContent = (+el.value).toFixed(digits); };
-  el.oninput = () => { prm[key] = (off + +el.value) * scale; out.textContent = (+el.value).toFixed(digits); };
+  el.oninput = () => { remember(); prm[key] = (off + +el.value) * scale; out.textContent = (+el.value).toFixed(digits); };
   sync(); return { key, sync };
 });
-$('resetFx').onclick = () => { Object.assign(prm, DEFAULTS); SLIDERS.forEach(s => s.sync()); };
+// ---- looks, undo and shareable links ----
+const LOOKS = {                                    // hue is in radians, like the shader
+  chrome: { ...DEFAULTS },
+  ember:  { ...DEFAULTS, hue: 0.44, sat: 1.3, strength: 1.2 },
+  ice:    { ...DEFAULTS, hue: -0.61, sat: 0.8, strength: 1.1 },
+  mono:   { ...DEFAULTS, sat: 0, strength: 0.9 },
+};
+const LOOK_KEYS = ['hue', 'sat', 'strength', 'thresh', 'scatter', 'blob'];
+const RANGES = { hue: [-Math.PI, Math.PI], sat: [0, 2], strength: [0, 2], thresh: [0, 2], scatter: [0.5, 1.5], blob: [0, 1] };
+const undoStack = [];
+let lastPush = 0;
+const undoBtn = $('undoFx');
+function remember(){                               // one undo step per drag or click, not per pointer move
+  const now = performance.now();
+  if (now - lastPush > 500) { undoStack.push({ ...prm }); if (undoStack.length > 50) undoStack.shift(); }
+  lastPush = now; undoBtn.disabled = false;
+}
+function markLook(){
+  const cur = Object.keys(LOOKS).find(k => LOOK_KEYS.every(key => Math.abs(LOOKS[k][key] - prm[key]) < 1e-3)) || '';
+  document.querySelectorAll('#looks button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.look === cur)));
+}
+function applyValues(v){ Object.assign(prm, v); SLIDERS.forEach(s => s.sync()); markLook(); }
+function undo(){ const prev = undoStack.pop(); if (prev) applyValues(prev); undoBtn.disabled = undoStack.length === 0; }
+undoBtn.onclick = undo;
+addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest?.('textarea, input')) { e.preventDefault(); undo(); }
+});
+document.querySelectorAll('#looks button').forEach(b => b.onclick = () => { remember(); applyValues(LOOKS[b.dataset.look]); });
+$('resetFx').onclick = () => { remember(); applyValues(DEFAULTS); };
+$('copyLook').onclick = async () => {
+  const u = new URL(location.href); u.hash = '';
+  u.search = '?look=' + LOOK_KEYS.map(k => +prm[k].toFixed(3)).join(',');
+  const btn = $('copyLook');
+  try { await navigator.clipboard.writeText(u.toString()); btn.textContent = 'copied'; }
+  catch { btn.textContent = 'copy failed'; }
+  setTimeout(() => { btn.textContent = 'copy look'; }, 1600);
+};
+// opening a shared link: ?look=hue,sat,strength,thresh,scatter,blob (each one clamped to its slider's range)
+(() => {
+  const q = new URLSearchParams(location.search).get('look');
+  if (!q) return;
+  const v = q.split(',').map(Number);
+  if (v.length !== LOOK_KEYS.length || v.some(x => !Number.isFinite(x))) return;
+  const vals = {};
+  LOOK_KEYS.forEach((k, i) => { vals[k] = Math.min(RANGES[k][1], Math.max(RANGES[k][0], v[i])); });
+  applyValues(vals);
+})();
+markLook();
 
 // ---- mouse ----
 const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
@@ -573,6 +620,23 @@ addEventListener('blur', () => { inside = false; });
 
 let dprCap = 1.5;           // resolution cap: fragment shaders are fill-rate bound. Lowered automatically on slow GPUs (see frame()).
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// ---- performance and play/pause (the panel's "performance" section) ----
+let quality = 'auto', adapt = true, fpsCap = 0, paused = false;     // adapt: lower the resolution on slow GPUs (only in auto)
+const QUALITY = { auto: 1.5, fastest: .75, balanced: 1, quality: 1.5, ultra: 2 };
+function updatePerfOut(){
+  const out = document.getElementById('perfOut');
+  if (out) out.textContent = canvas.width + '×' + canvas.height + ' · ' + (canvas.width / innerWidth).toFixed(2) + 'x' + (fpsCap ? ' · ' + fpsCap + ' fps' : '');
+}
+function markPerf(){
+  document.querySelectorAll('#perf button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.q === quality)));
+  document.querySelectorAll('#perfRate button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.fps === fpsCap)));
+  const p = document.getElementById('playBtn');
+  if (p) { p.textContent = paused ? 'play' : 'pause'; p.setAttribute('aria-pressed', String(paused)); }
+  updatePerfOut();
+}
+function setQuality(q){ quality = q; adapt = q === 'auto'; dprCap = QUALITY[q]; resize(true); markPerf(); }
+function setFps(n){ fpsCap = n; markPerf(); }
+function setPaused(p){ paused = p; markPerf(); }
 function resize(keep){
   const old = canvas.width, dpr = Math.min(devicePixelRatio || 1, dprCap);
   canvas.width = Math.max(1, Math.round(innerWidth * dpr));
@@ -585,18 +649,23 @@ function resize(keep){
     trail.forEach(t => { t.x = mouse.x; t.y = mouse.y; });
   }
   if (R) R.resize(canvas.width, canvas.height);
+  updatePerfOut();
 }
 addEventListener('resize', () => resize(true)); resize();
 
 let t0 = performance.now(), last = t0, slowMs = 16, frameCount = 0;
+let simT = 0, lastDraw = -1e9;     // simT is the shader's clock: it only runs while the shader is drawing, so pausing holds the frame
 const udata = new Float32Array(40);  // struct U = res(2) mouse(2) time(1) +pad to 8 floats, then 8 x vec4 trail = 160 bytes
 function frame(now){
   requestAnimationFrame(frame);
-  if (window.shaderPaused) { last = now; return; }   // the page sets this while the "How it works" tab is open: no GPU work
+  if (window.shaderPaused || paused) { last = now; if (shotRequested) saveShot(); return; }   // no GPU work: the How tab, or the play/pause button
+  if (fpsCap && now - lastDraw < 1000 / fpsCap - 3) return;   // frame-rate cap (3 ms of slack for display timing)
+  lastDraw = now;
   const dt = Math.max(.001, (now - last) / 1000); last = now;
+  simT += dt * (reduceMotion ? .25 : 1);
   // quality guard: if frames keep taking over ~30ms (a weak or busy GPU), render fewer pixels. Never goes below 0.7x.
   slowMs += (Math.min(dt * 1000, 100) - slowMs) * .05;
-  if (++frameCount > 150 && frameCount % 60 === 0 && slowMs > 30 && dprCap > .7) { dprCap = Math.max(.7, dprCap * .8); resize(true); }
+  if (adapt && ++frameCount > 150 && frameCount % 60 === 0 && slowMs > 30 && dprCap > .7) { dprCap = Math.max(.7, dprCap * .8); resize(true); }
   const px0 = mouse.x, py0 = mouse.y;
   mouse.x += (mouse.tx - mouse.x) * .06; mouse.y += (mouse.ty - mouse.y) * .06;   // smooth follow
   presence += ((inside ? 1 : 0) - presence) * .08;
@@ -607,14 +676,27 @@ function frame(now){
     t.x += (px - t.x) * RATES[i]; t.y += (py - t.y) * RATES[i]; px = t.x; py = t.y;
     udata.set([t.x, t.y, i === 0 ? presence : 0, i === 0 ? speed : 0], 8 + i * 4);
   });
-  udata.set([canvas.width, canvas.height, mouse.x, mouse.y, (now - t0) / 1000 * (reduceMotion ? .25 : 1), prm.blob]);   // reduced motion: a quarter of the speed
+  udata.set([canvas.width, canvas.height, mouse.x, mouse.y, simT, prm.blob]);
   R.draw(ctx.getCurrentTexture().createView(), udata, prm);
 
-  if (shotRequested){   // must grab the canvas in the same task as the draw
-    shotRequested = false;
-    canvas.toBlob(b => { const a = document.createElement('a'); a.download = 'vhsynth.png'; a.href = URL.createObjectURL(b); a.click(); });
-  }
+  if (shotRequested) saveShot();
 }
+function saveShot(){   // grab the canvas (same task as the draw while running; the last frame while paused)
+  shotRequested = false;
+  canvas.toBlob(b => { const a = document.createElement('a'); a.download = 'vhsynth.png'; a.href = URL.createObjectURL(b); a.click(); });
+}
+
+// performance section and play/pause
+document.querySelectorAll('#perf button').forEach(b => b.onclick = () => setQuality(b.dataset.q));
+document.querySelectorAll('#perfRate button').forEach(b => b.onclick = () => setFps(+b.dataset.fps));
+$('playBtn').onclick = () => setPaused(!paused);
+addEventListener('keydown', e => {   // Space or P plays and pauses, unless the key is for a control or the editor
+  if (!(e.key === ' ' || e.key.toLowerCase() === 'p') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest?.('button, input, textarea, select, [contenteditable]')) return;
+  e.preventDefault(); setPaused(!paused);
+});
+markLook();
+markPerf();
 
 initGPU().then(() => { showTab('scene'); tryBuild('scene'); tryBuild('post'); requestAnimationFrame(frame); })
   .catch(e => { $('nogpuMsg').textContent = e.message + ' Use a recent Chrome/Edge (113+), Safari 18+, or Firefox with WebGPU enabled.'; $('nogpu').style.display = 'grid'; document.body.classList.add('no-gpu'); });
